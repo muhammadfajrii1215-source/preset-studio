@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/web/public/logo.png" width="84" alt="Preset Studio Logo" />
+</p>
+
 # Preset Studio
 
 Edit preset video **Alight Motion** langsung dari browser — tinggal ganti foto, rapikan teks, atur timeline kalau perlu, lalu simpan jadi MP4 tanpa watermark.

@@ -1346,7 +1346,13 @@ export function SimpleTemplateStudio({
       {/* Top Navigation Bar */}
       <header className="sts-header">
         <div className="sts-brand">
-          <div className="sts-brand-badge">PS</div>
+          <div className="sts-brand-badge">
+            <img
+              src={`${import.meta.env.BASE_URL}logo.png`}
+              alt="Preset Studio"
+              className="sts-brand-logo"
+            />
+          </div>
           <div>
             <div className="sts-brand-title">Preset Studio</div>
             <div className="sts-brand-sub">

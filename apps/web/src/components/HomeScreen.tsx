@@ -314,7 +314,13 @@ export function HomeScreen({
         <div>
           <div className="ae-home-brand" style={{ justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="ae-home-mark">PS</div>
+              <div className="ae-home-mark">
+                <img
+                  src={`${import.meta.env.BASE_URL}logo.png`}
+                  alt="Preset Studio"
+                  className="ae-home-logo"
+                />
+              </div>
               <div className="ae-home-brand-text">
                 <span className="ae-home-brand-name">Preset Studio</span>
                 <span className="ae-home-brand-sub">WebGL 2 · {effectCount} FX</span>

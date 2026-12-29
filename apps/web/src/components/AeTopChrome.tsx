@@ -481,7 +481,11 @@ export function AeTopChrome({
       <div className="ae-menubar" ref={menuBarRef} role="menubar" aria-label="Application menu">
         <div className="ae-menubar-left">
           <span className="ae-app-badge" title="Preset Studio">
-            PS
+            <img
+              src={`${import.meta.env.BASE_URL}logo.png`}
+              alt="Preset Studio"
+              className="ae-app-logo"
+            />
           </span>
 
           {menuOrder.map((m) => (
