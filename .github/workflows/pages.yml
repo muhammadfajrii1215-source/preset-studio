@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run build --workspace=@web-motion/am-core
+      - run: npm run build --workspace=@web-motion/am-render
       - run: npm run typecheck
       - run: npm test
 
