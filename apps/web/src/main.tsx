@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense, useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { SimpleTemplateStudio } from './components/SimpleTemplateStudio.js';
+import { LanguageProvider, useLang } from './i18n.js';
 import type { SharedStudioSession } from './studioSession.js';
 
 const IS_SIMPLE_ONLY = import.meta.env.VITE_SIMPLE_ONLY === '1';
@@ -10,6 +11,7 @@ const LazyFullEditor = IS_SIMPLE_ONLY
   ? null
   : lazy(async () => {
       await Promise.all([import('./styles.css'), import('./ae-theme.css')]);
+      await import('./pro-studio-theme.css');
       const mod = await import('./App.js');
       return { default: mod.App };
     });
@@ -26,6 +28,7 @@ function getInitialMode(): 'simple' | 'editor' {
 }
 
 function RootApp() {
+  const { t } = useLang();
   const [mode, setMode] = useState<'simple' | 'editor'>(getInitialMode);
   const [sharedSession, setSharedSession] = useState<SharedStudioSession | null>(null);
 
@@ -56,14 +59,14 @@ function RootApp() {
             minHeight: '100vh',
             display: 'grid',
             placeItems: 'center',
-            background: '#ffffff',
-            color: '#111111',
+            background: '#080c12',
+            color: '#4ade80',
             fontFamily: 'system-ui, sans-serif',
-            fontWeight: 800,
-            fontSize: '16px',
+            fontWeight: 700,
+            fontSize: '15px',
           }}
         >
-          Memuat Editor Teknis…
+          {t('Memuat Editor Teknis…', 'Loading Pro Editor…')}
         </div>
       }
     >
@@ -83,7 +86,9 @@ if (!rootEl) {
 createRoot(rootEl).render(
   <StrictMode>
     <ErrorBoundary>
-      <RootApp />
+      <LanguageProvider>
+        <RootApp />
+      </LanguageProvider>
     </ErrorBoundary>
   </StrictMode>,
 );

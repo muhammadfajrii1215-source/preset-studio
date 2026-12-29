@@ -1,0 +1,589 @@
+/* ==========================================================================
+   Preset Studio Pro — Nocturne Slate & Emerald Workstation
+   Distinct original identity matching Preset Studio's emerald brand:
+   - Obsidian-slate floating modular panels with soft rounded seams
+   - Emerald Green primary accent (#22c55e / #4ade80) + Warm Gold keyframes
+   - Optical-bench blueprint dot grid behind the WebGL 2 canvas
+   - Clean rounded toolbar controls & segmented pill workspace switcher
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  --bg-root: #070a0f;
+  --bg-canvas-well: #06090e;
+  --bg-panel: #0f1621;
+  --bg-panel-header: #141d2b;
+  --bg-elevated: #1a2536;
+  --bg-surface: #111926;
+  --bg-input: #0a0f17;
+  --bg-hover: #212e42;
+  --bg-active: rgba(34, 197, 94, 0.16);
+  --border-panel: rgba(148, 163, 184, 0.14);
+  --border-hairline: rgba(148, 163, 184, 0.12);
+  --border-strong: rgba(148, 163, 184, 0.24);
+
+  /* Brand Emerald accent (WCAG AA compliant contrast on dark text fills) */
+  --accent: #22c55e;
+  --accent-hover: #16a34a;
+  --accent-bright: #4ade80;
+  --accent-dim: rgba(34, 197, 94, 0.18);
+  --accent-glow: rgba(34, 197, 94, 0.34);
+
+  /* Secondary studio semantics */
+  --cyan: #38bdf8;
+  --cyan-dim: rgba(56, 189, 248, 0.16);
+  --amber: #facc15;
+  --amber-dim: rgba(250, 204, 21, 0.18);
+  --rose: #fb7185;
+  --rose-dim: rgba(251, 113, 133, 0.18);
+  --purple: #a78bfa;
+  --purple-dim: rgba(167, 139, 250, 0.2);
+  --blue: #38bdf8;
+  --blue-dim: rgba(56, 189, 248, 0.2);
+  --pink: #f472b6;
+  --pink-dim: rgba(244, 114, 182, 0.2);
+  --seafoam: #34d399;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ae-radius: 8px;
+}
+
+::selection {
+  background: rgba(34, 197, 94, 0.32);
+  color: #f8fafc;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+
+html,
+body,
+#root {
+  background: var(--bg-root);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+/* Slim modern scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(74, 222, 128, 0.45);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* ==========================================================================
+   Buttons & Inputs (Crisp Studio Pills)
+   ========================================================================== */
+
+.wm-btn {
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  transition: background 140ms ease, border-color 140ms ease, transform 90ms ease, box-shadow 140ms ease;
+}
+
+.wm-btn:hover:not(:disabled) {
+  background: #223047;
+  border-color: rgba(148, 163, 184, 0.38);
+}
+
+.wm-btn-primary {
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  border-color: #22c55e;
+  color: #052e16;
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(34, 197, 94, 0.28);
+}
+
+.wm-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #4ade80, #22c55e);
+  border-color: #4ade80;
+  color: #052e16;
+}
+
+.wm-btn-accent-outline {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+
+.wm-btn-accent-outline:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: #4ade80;
+  color: #dcfce7;
+}
+
+.wm-btn-cyan {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+/* ==========================================================================
+   Global Language Switcher (Pro Variant)
+   ========================================================================== */
+
+.ps-lang-toggle.is-pro {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: #0a0f17;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
+.ps-lang-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  line-height: 1.45;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.ps-lang-btn:hover {
+  color: #f1f5f9;
+}
+
+.ps-lang-btn.is-active {
+  background: #22c55e;
+  color: #052e16;
+}
+
+/* ==========================================================================
+   Shell, Command Bar & Floating Toolbar
+   ========================================================================== */
+
+.ae-shell {
+  background: radial-gradient(circle at 12% 0%, rgba(34, 197, 94, 0.08), transparent 42%), #070a0f;
+}
+
+.ae-menubar {
+  background: rgba(15, 22, 33, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  padding: 0 12px;
+  min-width: 0;
+}
+
+.ae-app-badge {
+  background: linear-gradient(135deg, #4ade80, #16a34a);
+  color: #052e16;
+  border-radius: 7px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.35);
+}
+
+.ae-menu-trigger {
+  border-radius: 6px;
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.ae-menu-trigger:hover,
+.ae-menu-trigger.is-open {
+  background: rgba(34, 197, 94, 0.14);
+  color: #f8fafc;
+}
+
+.ae-menu-dropdown {
+  background: #101824;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.58);
+  padding: 5px;
+}
+
+.ae-menu-item {
+  border-radius: 6px;
+}
+
+.ae-menu-item:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.18);
+  color: #f8fafc;
+}
+
+.ae-menubar-right {
+  min-width: 0;
+  gap: 8px;
+}
+
+.ae-doc-title {
+  background: rgba(10, 15, 23, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #cbd5e1;
+  max-width: 36vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ae-autosave-tag.is-saved {
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.ae-toolbar {
+  background: #0d141f;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  padding: 0 10px;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ae-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ae-tool-btn {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: #cbd5e1;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ae-tool-btn:hover:not(:disabled) {
+  background: #1a2536;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f8fafc;
+}
+
+.ae-tool-btn.is-active {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #4ade80;
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.12);
+}
+
+.ae-tool-label-btn {
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: #141d2b;
+  color: #cbd5e1;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.ae-tool-label-btn:hover {
+  background: #1c283b;
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #f8fafc;
+}
+
+.ae-ws-tabs,
+.ae-workspace-switcher,
+.ae-workspace-tabs {
+  background: #080c12;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.ae-ws-tab,
+.ae-workspace-btn {
+  border-radius: 999px;
+  font-weight: 600;
+  color: #94a3b8;
+  border: none;
+  padding: 0 10px;
+}
+
+.ae-ws-tab:hover,
+.ae-workspace-btn:hover {
+  color: #f8fafc;
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.ae-ws-tab.is-active,
+.ae-workspace-btn.is-active {
+  background: #22c55e;
+  color: #052e16;
+  font-weight: 800;
+}
+
+.ae-ws-tab.is-active::after {
+  display: none;
+}
+
+/* ==========================================================================
+   Floating Modular Panels & Pill Tabs
+   ========================================================================== */
+
+.ae-workspace {
+  gap: 6px;
+  padding: 6px;
+  background: #070a0f;
+}
+
+.ae-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-panel);
+  border-radius: 11px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.ae-panel.is-focused {
+  border-color: rgba(74, 222, 128, 0.62);
+  box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.22), 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+.ae-panel-header {
+  background: linear-gradient(180deg, #162030, #121a27);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  padding: 0 8px;
+}
+
+.ae-panel-tabs {
+  gap: 4px;
+  align-items: center;
+}
+
+.ae-panel-tab {
+  border-radius: 7px;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.ae-panel-tab:hover {
+  color: #f1f5f9;
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.ae-panel-tab.is-active {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+.ae-panel-tab.is-active::after {
+  display: none;
+}
+
+/* ==========================================================================
+   Optical-Bench Viewport (Subtle Emerald Blueprint Dot Grid)
+   ========================================================================== */
+
+.wm-viewport,
+.wm-viewport-canvas-area,
+.wm-stage-well,
+.ae-comp-stage {
+  background-color: #06090e;
+  background-image: radial-gradient(rgba(74, 222, 128, 0.12) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.ae-comp-empty {
+  background: rgba(15, 22, 33, 0.72);
+  border: 1px dashed rgba(74, 222, 128, 0.28);
+  border-radius: 16px;
+}
+
+.ae-comp-tile {
+  background: #121a27;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+}
+
+.ae-comp-tile:hover {
+  background: #182334;
+  border-color: rgba(74, 222, 128, 0.55);
+  box-shadow: 0 8px 22px rgba(34, 197, 94, 0.14);
+}
+
+.ae-comp-tile:hover svg {
+  color: #4ade80;
+}
+
+.ae-comp-crumb-current {
+  color: #4ade80;
+}
+
+/* ==========================================================================
+   Precision Timeline (Emerald Playhead & Warm Gold Keyframes)
+   ========================================================================== */
+
+.wm-timeline {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-panel);
+  border-radius: 11px;
+  margin: 0 6px 6px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.wm-tl-tool-btn {
+  border-radius: 7px;
+  border-color: rgba(148, 163, 184, 0.18);
+  background: #162030;
+}
+
+.wm-tl-tool-btn:hover:not(:disabled) {
+  background: #202d42;
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.wm-tl-tool-btn.is-accent {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
+}
+
+.wm-clip-bar {
+  border-radius: 6px;
+}
+
+.wm-playhead-line {
+  background: #4ade80 !important;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.72);
+}
+
+.wm-playhead-head {
+  background: #22c55e !important;
+  border-color: #052e16 !important;
+  border-radius: 3px 3px 6px 6px;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.65);
+}
+
+.wm-kf-point.is-selected svg {
+  fill: #facc15;
+  stroke: #422006;
+}
+
+/* ==========================================================================
+   Pro Home Screen (Nocturne Slate & Ambient Emerald)
+   ========================================================================== */
+
+.ae-home-rail {
+  background: #0c121b;
+  border-right: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.ae-home-mark {
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4ade80, #16a34a);
+  color: #052e16;
+  font-weight: 900;
+  box-shadow: 0 4px 16px rgba(34, 197, 94, 0.3);
+}
+
+.ae-home-primary-btn {
+  border-radius: 9px;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  border-color: #22c55e;
+  color: #052e16;
+  font-weight: 800;
+}
+
+.ae-home-primary-btn:hover {
+  background: linear-gradient(135deg, #4ade80, #22c55e);
+  border-color: #4ade80;
+  color: #052e16;
+}
+
+.ae-home-secondary-btn {
+  border-radius: 9px;
+  background: #141d2b;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.ae-home-secondary-btn:hover {
+  background: #1b273a;
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.ae-home-main {
+  background:
+    radial-gradient(ellipse 65% 42% at 22% 0%, rgba(34, 197, 94, 0.11), transparent 65%),
+    #080c12;
+}
+
+/* Modals & Toasts */
+.wm-modal {
+  background: #0f1621;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.wm-toast {
+  border-radius: 10px;
+  background: rgba(15, 22, 33, 0.96);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+}
+
+.wm-toast.is-error {
+  border-color: rgba(251, 113, 133, 0.55);
+}
+
+/* Return pill button matching the new theme */
+.ps-back-simple-btn {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9999;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid #4ade80;
+  background: rgba(10, 15, 23, 0.92);
+  backdrop-filter: blur(10px);
+  color: #4ade80;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 14px rgba(34, 197, 94, 0.22);
+  transition: background 140ms ease, color 140ms ease, transform 100ms ease;
+}
+
+.ps-back-simple-btn:hover {
+  background: #22c55e;
+  color: #052e16;
+  transform: translateY(-1px);
+}

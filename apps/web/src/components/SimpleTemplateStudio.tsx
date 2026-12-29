@@ -12,6 +12,7 @@ import {
   type AmSceneRenderer,
 } from '@web-motion/am-render';
 import { loadEffectCatalog } from '../catalogLoader.js';
+import { LanguageToggle, useLang } from '../i18n.js';
 import type { SharedStudioSession } from '../studioSession.js';
 import { buildDemoPresetPackage } from '../import/demoPreset.js';
 import {
@@ -223,6 +224,7 @@ export function SimpleTemplateStudio({
   initialSession = null,
   onSwitchToFullEditor,
 }: SimpleTemplateStudioProps) {
+  const { t } = useLang();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<AmSceneRenderer | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1344,28 +1346,34 @@ export function SimpleTemplateStudio({
       {/* Top Navigation Bar */}
       <header className="sts-header">
         <div className="sts-brand">
-          <div className="sts-brand-badge">AM</div>
+          <div className="sts-brand-badge">PS</div>
           <div>
             <div className="sts-brand-title">Preset Studio</div>
             <div className="sts-brand-sub">
-              {project ? project.scene.title : 'Buat video dari preset Alight Motion dengan mudah'}
+              {project
+                ? project.scene.title
+                : t(
+                    'Buat video dari preset Alight Motion dengan mudah',
+                    'Edit Alight Motion presets easily in your browser',
+                  )}
             </div>
           </div>
         </div>
 
         <div className="sts-header-actions">
+          <LanguageToggle variant="simple" />
           <button
             type="button"
             className="sts-btn sts-btn-mint sts-btn-sm"
             onClick={() => setShowGuideModal(true)}
           >
             <HelpCircleIcon size={15} />
-            <span>Cara Pakai</span>
+            <span>{t('Cara Pakai', 'Guide')}</span>
           </button>
           {unpackedPkg && (
             <button type="button" className="sts-btn sts-btn-sm" onClick={handleBackToLanding}>
               <ArrowLeftIcon size={15} />
-              <span>Ganti Preset</span>
+              <span>{t('Ganti Preset', 'Change Preset')}</span>
             </button>
           )}
           {onSwitchToFullEditor && (
@@ -1375,11 +1383,17 @@ export function SimpleTemplateStudio({
               onClick={() => onSwitchToFullEditor(buildHandoffSession())}
               title={
                 project
-                  ? 'Buka proyek & media aktif langsung di Editor Teknis'
-                  : 'Pindah ke Editor Teknis (link tetap terbawa)'
+                  ? t(
+                      'Buka proyek & media aktif langsung di Editor Teknis',
+                      'Open active project & media directly in Pro Editor',
+                    )
+                  : t(
+                      'Pindah ke Editor Teknis (link tetap terbawa)',
+                      'Switch to Pro Editor (your link stays connected)',
+                    )
               }
             >
-              Editor Teknis
+              {t('Editor Teknis', 'Pro Editor')}
             </button>
           )}
         </div>
@@ -1390,23 +1404,30 @@ export function SimpleTemplateStudio({
         <main className="sts-landing">
           <div className="sts-hero-pill">
             <SparklesIcon size={14} />
-            <span>Gratis · Cepat · Tanpa Watermark</span>
+            <span>{t('Gratis · Cepat · Tanpa Watermark', 'Free · Fast · No Watermark')}</span>
           </div>
 
           <h1 className="sts-hero-title">
-            Pake preset viral dengan{' '}
-            <span className="sts-hero-highlight">fotomu sendiri</span>
+            {t('Pake preset viral dengan ', 'Use viral presets with ')}
+            <span className="sts-hero-highlight">
+              {t('fotomu sendiri', 'your own photos')}
+            </span>
           </h1>
 
           <p className="sts-hero-sub">
-            Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel langsung link
-            Alight Motion. Video, musik, dan slot foto langsung masuk otomatis.
+            {t(
+              'Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel langsung link Alight Motion. Video, musik, dan slot foto langsung masuk otomatis.',
+              'Paste a TikTok video link containing a preset, or paste an Alight Motion link directly. Video, music, and photo slots load automatically.',
+            )}
           </p>
 
           <div className="sts-landing-card">
             <textarea
               className="sts-textarea"
-              placeholder="Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel link Alight Motion / Google Drive…"
+              placeholder={t(
+                'Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel link Alight Motion / Google Drive…',
+                'Paste a TikTok/YouTube video link or an Alight Motion / Google Drive preset link…',
+              )}
               value={linkText}
               onChange={(e) => {
                 setLinkText(e.target.value);
@@ -1478,7 +1499,10 @@ export function SimpleTemplateStudio({
                 style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
               >
                 <div style={{ fontWeight: 800, fontSize: 13 }}>
-                  Pengaturan Link Proxy (Opsional untuk hosting statis)
+                  {t(
+                    'Pengaturan Link Proxy (Opsional untuk hosting statis)',
+                    'Link Proxy Settings (Optional for static hosting)',
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <input
@@ -1504,7 +1528,7 @@ export function SimpleTemplateStudio({
                       );
                     }}
                   >
-                    Simpan Proxy
+                    {t('Simpan Proxy', 'Save Proxy')}
                   </button>
                 </div>
               </div>
@@ -1520,15 +1544,15 @@ export function SimpleTemplateStudio({
               >
                 {loadingProject
                   ? downloadProgress && downloadProgress.total > 0
-                    ? `Mengunduh ${Math.round((downloadProgress.loaded / downloadProgress.total) * 100)}%…`
+                    ? `${t('Mengunduh', 'Downloading')} ${Math.round((downloadProgress.loaded / downloadProgress.total) * 100)}%…`
                     : downloadProgress && downloadProgress.loaded > 0
-                      ? `Mengunduh ${formatByteSize(downloadProgress.loaded)}…`
-                      : 'Memuat Preset…'
+                      ? `${t('Mengunduh', 'Downloading')} ${formatByteSize(downloadProgress.loaded)}…`
+                      : t('Memuat Preset…', 'Loading Preset…')
                   : resolvingLink
-                    ? 'Memeriksa Link…'
+                    ? t('Memeriksa Link…', 'Checking Link…')
                     : (
                         <>
-                          <span>Muat Preset</span>
+                          <span>{t('Muat Preset', 'Load Preset')}</span>
                           <ArrowRightIcon size={16} />
                         </>
                       )}
@@ -1541,7 +1565,7 @@ export function SimpleTemplateStudio({
                 onClick={() => void handleLoadDemoPreset()}
               >
                 <SparklesIcon size={16} />
-                <span>Coba Demo</span>
+                <span>{t('Coba Demo', 'Try Demo')}</span>
               </button>
 
               <button
@@ -1551,7 +1575,7 @@ export function SimpleTemplateStudio({
                 onClick={() => fileInputRef.current?.click()}
               >
                 <UploadIcon size={16} />
-                <span>Upload File</span>
+                <span>{t('Upload File', 'Upload File')}</span>
               </button>
             </div>
           </div>
@@ -1559,7 +1583,7 @@ export function SimpleTemplateStudio({
           <div className="sts-feature-pills">
             <span className="sts-mini-pill">
               <CheckIcon size={14} />
-              <span>Tanpa Watermark</span>
+              <span>{t('Tanpa Watermark', 'No Watermark')}</span>
             </span>
           </div>
 
@@ -1655,12 +1679,12 @@ export function SimpleTemplateStudio({
                     {muted ? (
                       <>
                         <VolumeOffIcon size={15} />
-                        <span>Senyap</span>
+                        <span>{t('Senyap', 'Muted')}</span>
                       </>
                     ) : (
                       <>
                         <VolumeOnIcon size={15} />
-                        <span>Suara</span>
+                        <span>{t('Suara', 'Sound')}</span>
                       </>
                     )}
                   </button>
@@ -1676,7 +1700,7 @@ export function SimpleTemplateStudio({
           <section className="sts-card">
             <div className="sts-card-header">
               <div className="sts-card-title">
-                Slot Foto ({slotsSummary.photoSlots.length})
+                {t('Slot Foto', 'Photo Slots')} ({slotsSummary.photoSlots.length})
               </div>
               <button
                 type="button"
@@ -1690,8 +1714,8 @@ export function SimpleTemplateStudio({
                 onClick={() => setShowTextPanel((v) => !v)}
               >
                 {showTextPanel
-                  ? 'Tutup Teks & WM'
-                  : `Teks & WM (${textOverlaySummary.flaggedSlots.length})`}
+                  ? t('Tutup Teks & WM', 'Close Text & WM')
+                  : `${t('Teks & WM', 'Text & WM')} (${textOverlaySummary.flaggedSlots.length})`}
               </button>
             </div>
 
@@ -1702,7 +1726,7 @@ export function SimpleTemplateStudio({
               <div className="sts-banned-bar">
                 <div className="sts-row" style={{ justifyContent: 'space-between' }}>
                   <span className="sts-banned-label">
-                    Deteksi Teks Terlarang &amp; Watermark ({textOverlaySummary.flaggedSlots.length})
+                    {t('Deteksi Teks Terlarang & Watermark', 'Text & Watermark Detector')} ({textOverlaySummary.flaggedSlots.length})
                   </span>
                   {textOverlaySummary.flaggedSlots.length > 0 && (
                     <div className="sts-row" style={{ gap: 6 }}>
@@ -1711,14 +1735,14 @@ export function SimpleTemplateStudio({
                         className="sts-btn sts-btn-dark sts-btn-sm"
                         onClick={handleHideAllFlagged}
                       >
-                        Sembunyikan Semua
+                        {t('Sembunyikan Semua', 'Hide All')}
                       </button>
                       <button
                         type="button"
                         className="sts-btn sts-btn-sm"
                         onClick={handleShowAllDetected}
                       >
-                        Tampilkan
+                        {t('Tampilkan', 'Show All')}
                       </button>
                     </div>
                   )}
@@ -1727,7 +1751,10 @@ export function SimpleTemplateStudio({
                 <input
                   type="text"
                   className="sts-input"
-                  placeholder="Kata terlarang tambahan (pisah koma — mis. kannxue, diksz)"
+                  placeholder={t(
+                    'Kata terlarang tambahan (pisah koma — mis. kannxue, diksz)',
+                    'Extra banned words (comma-separated — e.g. kannxue, diksz)',
+                  )}
                   value={customBannedInput}
                   onChange={(e) => {
                     const v = e.target.value;
@@ -1746,25 +1773,32 @@ export function SimpleTemplateStudio({
                     checked={autoHideInstructions}
                     onChange={(e) => setAutoHideInstructions(e.target.checked)}
                   />
-                  <span>Otomatis sembunyikan teks instruksi saat foto diganti</span>
+                  <span>
+                    {t(
+                      'Otomatis sembunyikan teks instruksi saat foto diganti',
+                      'Auto-hide instruction text when photos are replaced',
+                    )}
+                  </span>
                 </label>
 
                 {textOverlaySummary.allSlots.length === 0 ? (
                   <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563' }}>
-                    Tidak ada layer teks terpisah di preset ini. Jika ada tulisan contoh di gambar
-                    bawaan, tulisan itu akan hilang otomatis begitu kamu ganti fotonya.
+                    {t(
+                      'Tidak ada layer teks terpisah di preset ini. Jika ada tulisan contoh di gambar bawaan, tulisan itu akan hilang otomatis begitu kamu ganti fotonya.',
+                      'No separate text layers in this preset. Any sample text baked into default images will disappear automatically once you replace the photos.',
+                    )}
                   </div>
                 ) : (
                   <div className="sts-text-list">
                     {textOverlaySummary.allSlots.map((slot: DetectedTextOrOverlaySlot) => {
                       const badgeLabel =
                         slot.category === 'instruction'
-                          ? 'Instruksi'
+                          ? t('Instruksi', 'Instruction')
                           : slot.category === 'watermark'
                             ? 'Watermark'
                             : slot.category === 'overlay_watermark'
                               ? 'Overlay WM'
-                              : 'Teks Desain';
+                              : t('Teks Desain', 'Design Text');
                       return (
                         <div
                           key={slot.pathKey}
@@ -1777,7 +1811,7 @@ export function SimpleTemplateStudio({
                               </span>
                               <span className="sts-text-layer-name" title={slot.label}>
                                 {slot.label}
-                                {slot.nestedInLabel ? ` · di ${slot.nestedInLabel}` : ''}
+                                {slot.nestedInLabel ? ` · ${t('di', 'in')} ${slot.nestedInLabel}` : ''}
                               </span>
                             </div>
                             <button
@@ -1787,12 +1821,12 @@ export function SimpleTemplateStudio({
                                 void applyPatches({ [slot.pathKey]: { hidden: !slot.hidden } })
                               }
                             >
-                              {slot.hidden ? 'Tampilkan' : 'Sembunyikan'}
+                              {slot.hidden ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}
                             </button>
                           </div>
                           {slot.matchedReasons.length > 0 && (
                             <div className="sts-text-reasons">
-                              Cocok: {slot.matchedReasons.join(' · ')}
+                              {t('Cocok', 'Matched')}: {slot.matchedReasons.join(' · ')}
                             </div>
                           )}
                           {slot.kind === 'text' && (
@@ -1801,7 +1835,7 @@ export function SimpleTemplateStudio({
                               className="sts-input"
                               value={slot.textContent}
                               disabled={slot.hidden}
-                              placeholder="Kosongkan atau ubah teks…"
+                              placeholder={t('Kosongkan atau ubah teks…', 'Clear or edit text…')}
                               onChange={(e) =>
                                 void applyPatches({
                                   [slot.pathKey]: { textContent: e.target.value },
@@ -1840,7 +1874,11 @@ export function SimpleTemplateStudio({
                           <div className="sts-slot-placeholder">Belum ada foto</div>
                         )}
                         <span className="sts-slot-badge">{slot.label}</span>
-                        {isCustom && <span className="sts-slot-badge-custom">Diganti</span>}
+                        {isCustom && (
+                          <span className="sts-slot-badge-custom">
+                            {t('Diganti', 'Replaced')}
+                          </span>
+                        )}
                       </div>
                       <div className="sts-slot-body">
                         <div
@@ -1857,7 +1895,7 @@ export function SimpleTemplateStudio({
                             className="sts-btn sts-btn-primary sts-btn-sm"
                             style={{ flex: 1 }}
                           >
-                            Ganti
+                            {t('Ganti', 'Replace')}
                             <input
                               type="file"
                               accept="image/*"
@@ -1946,7 +1984,9 @@ export function SimpleTemplateStudio({
             <div className="sts-export-box">
               <div className="sts-export-row">
                 <div style={{ fontSize: 16, fontWeight: 900 }}>
-                  {mp4Supported ? 'Render & Export MP4' : 'Render & Export WebM (Fallback)'}
+                  {mp4Supported
+                    ? t('Render & Simpan MP4', 'Render & Save MP4')
+                    : t('Render & Simpan WebM (Cadangan)', 'Render & Save WebM (Fallback)')}
                 </div>
                 <label className="sts-checkbox-row">
                   <input
@@ -1955,7 +1995,7 @@ export function SimpleTemplateStudio({
                     disabled={isExporting}
                     onChange={(e) => setIncludeAudio(e.target.checked)}
                   />
-                  <span>Musik / Audio</span>
+                  <span>{t('Musik / Audio', 'Music / Audio')}</span>
                 </label>
               </div>
 
@@ -1963,9 +2003,9 @@ export function SimpleTemplateStudio({
                 <div className="sts-pill-group">
                   {(
                     [
-                      ['720', '720p (Cepat)'],
+                      ['720', t('720p (Cepat)', '720p (Fast)')],
                       ['1080', '1080p'],
-                      ['source', 'Asli'],
+                      ['source', t('Asli', 'Original')],
                     ] as const
                   ).map(([val, label]) => (
                     <button
@@ -1983,9 +2023,9 @@ export function SimpleTemplateStudio({
                 <div className="sts-pill-group">
                   {(
                     [
-                      ['30', '30 fps (Cepat)'],
+                      ['30', t('30 fps (Cepat)', '30 fps (Fast)')],
                       ['60', '60 fps'],
-                      ['source', 'FPS Asli'],
+                      ['source', t('FPS Asli', 'Original FPS')],
                     ] as const
                   ).map(([val, label]) => (
                     <button
@@ -2003,7 +2043,10 @@ export function SimpleTemplateStudio({
 
               {project && !isExporting && (
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563' }}>
-                  Tips: Pilih 720p &amp; 30 fps agar proses penyimpanan video paling cepat.
+                  {t(
+                    'Tips: Pilih 720p & 30 fps agar proses penyimpanan video paling cepat.',
+                    'Tip: Choose 720p & 30 fps for the fastest video export.',
+                  )}
                 </div>
               )}
 
@@ -2013,7 +2056,10 @@ export function SimpleTemplateStudio({
                     <div className="sts-progress-fill" style={{ width: `${exportPct}%` }} />
                   </div>
                   <div style={{ fontSize: 13, fontWeight: 800 }}>
-                    Memproses video {exportPct}% — mohon tunggu dan biarkan halaman tetap terbuka…
+                    {t(
+                      `Memproses video ${exportPct}% — mohon tunggu dan biarkan halaman tetap terbuka…`,
+                      `Processing video ${exportPct}% — please keep this tab open…`,
+                    )}
                   </div>
                 </div>
               )}
@@ -2029,12 +2075,16 @@ export function SimpleTemplateStudio({
                   onClick={() => void handleExportMp4()}
                 >
                   {isExporting ? (
-                    mp4Supported ? 'Sedang Memproses MP4…' : 'Sedang Merekam WebM…'
+                    mp4Supported
+                      ? t('Sedang Memproses MP4…', 'Processing MP4…')
+                      : t('Sedang Merekam WebM…', 'Recording WebM…')
                   ) : (
                     <>
                       <DownloadIcon size={17} />
                       <span>
-                        {mp4Supported ? 'Render & Simpan MP4' : 'Simpan Video (WebM)'}
+                        {mp4Supported
+                          ? t('Render & Simpan MP4', 'Render & Save MP4')
+                          : t('Simpan Video (WebM)', 'Save Video (WebM)')}
                       </span>
                     </>
                   )}
@@ -2045,7 +2095,7 @@ export function SimpleTemplateStudio({
                     className="sts-btn sts-btn-danger sts-btn-lg"
                     onClick={() => exportAbortRef.current?.abort()}
                   >
-                    Batal
+                    {t('Batal', 'Cancel')}
                   </button>
                 )}
               </div>
@@ -2077,11 +2127,11 @@ export function SimpleTemplateStudio({
         >
           <div className="sts-modal-card sts-guide-modal" onClick={(e) => e.stopPropagation()}>
             <div className="sts-card-header">
-              <div className="sts-card-title">Cara Pakai Preset Studio</div>
+              <div className="sts-card-title">{t('Cara Pakai Preset Studio', 'How to Use Preset Studio')}</div>
               <button
                 type="button"
                 className="sts-btn sts-btn-sm"
-                aria-label="Tutup panduan"
+                aria-label={t('Tutup panduan', 'Close guide')}
                 onClick={() => setShowGuideModal(false)}
               >
                 <CloseIcon size={15} />
@@ -2092,45 +2142,56 @@ export function SimpleTemplateStudio({
               <li className="sts-guide-step">
                 <span className="sts-guide-num">1</span>
                 <div>
-                  <div className="sts-guide-step-title">Tempel Link atau Upload File Preset</div>
+                  <div className="sts-guide-step-title">
+                    {t('Tempel Link atau Upload File Preset', 'Paste a Link or Upload a Preset File')}
+                  </div>
                   <div className="sts-guide-step-desc">
-                    Salin link video TikTok yang di dalamnya ada link presetnya (atau tempel
-                    langsung link Alight Motion / Google Drive), lalu klik{' '}
-                    <strong>Muat Preset</strong>. Kamu juga bisa klik <strong>Upload File</strong>{' '}
-                    jika sudah punya filenya.
+                    {t(
+                      'Salin link video TikTok yang berisi preset (atau link Alight Motion / Google Drive), lalu klik Muat Preset. Bisa juga tekan Coba Demo atau Upload File.',
+                      'Copy a TikTok video link containing a preset (or an Alight Motion / Google Drive link), then click Load Preset. You can also press Try Demo or Upload File.',
+                    )}
                   </div>
                 </div>
               </li>
               <li className="sts-guide-step">
                 <span className="sts-guide-num">2</span>
                 <div>
-                  <div className="sts-guide-step-title">Ganti Foto &amp; Atur Crop</div>
+                  <div className="sts-guide-step-title">
+                    {t('Ganti Foto & Atur Crop', 'Replace Photos & Adjust Crop')}
+                  </div>
                   <div className="sts-guide-step-desc">
-                    Klik <strong>Ganti</strong> pada setiap slot foto untuk memasukkan fotomu.
-                    Kalau posisi wajah atau objek kurang pas, klik <strong>Crop</strong> lalu geser
-                    dan zoom sesuka hati.
+                    {t(
+                      'Klik Ganti pada tiap slot foto untuk memasukkan fotomu. Kalau posisi wajah kurang pas, klik Crop lalu geser dan zoom sesuka hati.',
+                      'Click Replace on each photo slot to add your photo. If framing looks off, click Crop to drag and zoom freely.',
+                    )}
                   </div>
                 </div>
               </li>
               <li className="sts-guide-step">
                 <span className="sts-guide-num">3</span>
                 <div>
-                  <div className="sts-guide-step-title">Hapus Teks atau Watermark Bawaan</div>
+                  <div className="sts-guide-step-title">
+                    {t('Hapus Teks atau Watermark Bawaan', 'Hide Default Text or Watermarks')}
+                  </div>
                   <div className="sts-guide-step-desc">
-                    Jika preset memiliki tulisan bawaan atau watermark kreator, klik tombol{' '}
-                    <strong>Teks &amp; WM</strong> di kanan atas untuk menyembunyikan atau
-                    mengubahnya.
+                    {t(
+                      'Jika preset punya tulisan bawaan atau watermark kreator, klik tombol Teks & WM di kanan atas untuk menyembunyikan atau mengubahnya.',
+                      'If a preset includes instructions or creator watermarks, click Text & WM at the top-right to hide or edit them.',
+                    )}
                   </div>
                 </div>
               </li>
               <li className="sts-guide-step">
                 <span className="sts-guide-num">4</span>
                 <div>
-                  <div className="sts-guide-step-title">Render &amp; Simpan MP4 Tanpa Watermark</div>
+                  <div className="sts-guide-step-title">
+                    {t('Render & Simpan MP4 Tanpa Watermark', 'Render & Save MP4 Without Watermark')}
+                  </div>
                   <div className="sts-guide-step-desc">
-                    Pilih kualitas video (<strong>720p &amp; 30 fps</strong> disarankan agar paling
-                    cepat), lalu klik <strong>Render &amp; Simpan MP4</strong>. Video otomatis
-                    terunduh tanpa watermark.
+                    {t(
+                      'Pilih kualitas video (720p & 30 fps paling cepat), lalu klik Render & Simpan MP4. Video otomatis terunduh ke perangkatmu.',
+                      'Choose video quality (720p & 30 fps is fastest), then click Render & Save MP4. Your video downloads straight to your device.',
+                    )}
                   </div>
                 </div>
               </li>
@@ -2141,7 +2202,7 @@ export function SimpleTemplateStudio({
               className="sts-btn sts-btn-primary sts-btn-lg"
               onClick={() => setShowGuideModal(false)}
             >
-              Mengerti, Mulai Sekarang
+              {t('Mengerti, Mulai Sekarang', 'Got It, Let’s Start')}
             </button>
           </div>
         </div>

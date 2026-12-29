@@ -71,6 +71,7 @@ import type {
   SceneSettingsPatch,
 } from './editorTypes.js';
 import { EMPTY_EFFECT_CATALOG, loadEffectCatalog } from './catalogLoader.js';
+import { useLang } from './i18n.js';
 import type { SharedStudioSession } from './studioSession.js';
 import { buildDemoPresetPackage } from './import/demoPreset.js';
 import { HomeScreen, type NewCompPresetOptions } from './components/HomeScreen.js';
@@ -412,6 +413,7 @@ export interface AppProps {
 }
 
 export function App({ initialSession = null, onSwitchToSimpleMode }: AppProps = {}) {
+  const { t } = useLang();
   const [effectCatalog, setEffectCatalog] = useState<EffectCatalog>(EMPTY_EFFECT_CATALOG);
   const effectCatalogRef = useRef<EffectCatalog>(EMPTY_EFFECT_CATALOG);
   const visibleEffectCount = useMemo(
@@ -3484,9 +3486,12 @@ export function App({ initialSession = null, onSwitchToSimpleMode }: AppProps = 
             <div className="wm-modal wm-modal-sm" onClick={(e) => e.stopPropagation()}>
               <div className="wm-modal-header">
                 <div className="wm-modal-title-group">
-                  <h3>Preset Studio — Shortcuts &amp; About</h3>
+                  <h3>{t('Preset Studio — Pintasan & Tentang', 'Preset Studio — Shortcuts & About')}</h3>
                   <span className="wm-modal-sub">
-                    WebGL 2 Alight Motion XML Compositor · {visibleEffectCount} real-time effects
+                    {t(
+                      `Editor Video WebGL 2 · ${visibleEffectCount} efek real-time`,
+                      `WebGL 2 Video Editor · ${visibleEffectCount} real-time effects`,
+                    )}
                   </span>
                 </div>
                 <button
@@ -3656,25 +3661,14 @@ export function App({ initialSession = null, onSwitchToSimpleMode }: AppProps = 
       {onSwitchToSimpleMode && (
         <button
           type="button"
+          className="ps-back-simple-btn"
           onClick={() => void handleBackToSimpleMode()}
-          style={{
-            position: 'fixed',
-            right: '16px',
-            bottom: '16px',
-            zIndex: 9999,
-            padding: '10px 18px',
-            borderRadius: '999px',
-            border: '2.5px solid #111111',
-            background: '#22c55e',
-            color: '#111111',
-            fontSize: '13px',
-            fontWeight: 900,
-            cursor: 'pointer',
-            boxShadow: '3px 3px 0 #111111',
-          }}
-          title="Kembali ke Mode Simpel (proyek & media tetap tersambung)"
+          title={t(
+            'Kembali ke Mode Simpel (proyek & media tetap tersambung)',
+            'Return to Simple Mode (project & media stay linked)',
+          )}
         >
-          ← Mode Simpel
+          {t('← Mode Simpel', '← Simple Mode')}
         </button>
       )}
 

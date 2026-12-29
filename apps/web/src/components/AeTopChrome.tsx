@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LanguageToggle, useLang } from '../i18n.js';
 import type { AmLayer, AmProject } from '@web-motion/am-core';
 import type { EffectCatalog } from '@web-motion/am-render';
 import type { NewLayerPreset } from '../editorTypes.js';
@@ -197,6 +198,7 @@ export function AeTopChrome({
   onSelectWorkspacePreset,
   onResetWorkspaceLayout,
 }: AeTopChromeProps) {
+  const { t } = useLang();
   const [openMenu, setOpenMenu] = useState<{ id: MenuId; left: number; top: number } | null>(null);
   const menuBarRef = useRef<HTMLDivElement | null>(null);
 
@@ -453,15 +455,15 @@ export function AeTopChrome({
   };
 
   const menuOrder: ReadonlyArray<{ id: MenuId; label: string }> = [
-    { id: 'file', label: 'File' },
-    { id: 'edit', label: 'Edit' },
-    { id: 'composition', label: 'Composition' },
+    { id: 'file', label: t('Berkas', 'File') },
+    { id: 'edit', label: t('Sunting', 'Edit') },
+    { id: 'composition', label: t('Komposisi', 'Composition') },
     { id: 'layer', label: 'Layer' },
-    { id: 'effect', label: 'Effect' },
-    { id: 'animation', label: 'Animation' },
-    { id: 'view', label: 'View' },
-    { id: 'window', label: 'Window' },
-    { id: 'help', label: 'Help' },
+    { id: 'effect', label: t('Efek', 'Effect') },
+    { id: 'animation', label: t('Animasi', 'Animation') },
+    { id: 'view', label: t('Tampilan', 'View') },
+    { id: 'window', label: t('Jendela', 'Window') },
+    { id: 'help', label: t('Bantuan', 'Help') },
   ];
 
   const mediaPillClass =
@@ -518,14 +520,15 @@ export function AeTopChrome({
           {project && (
             <span className={`ae-autosave-tag ${autoSaveStatus === 'saved' ? 'is-saved' : ''}`}>
               {autoSaveStatus === 'saving'
-                ? 'Saving…'
+                ? t('Menyimpan…', 'Saving…')
                 : autoSaveStatus === 'saved'
-                  ? 'Saved'
+                  ? t('Tersimpan', 'Saved')
                   : autoSaveStatus === 'error'
-                    ? 'Save error'
+                    ? t('Gagal simpan', 'Save error')
                     : ''}
             </span>
           )}
+          <LanguageToggle variant="pro" />
         </div>
 
         {openMenu && (
@@ -706,17 +709,17 @@ export function AeTopChrome({
             title="Open an Alight Motion XML or .amproj project file"
           >
             <FolderXmlIcon size={13} />
-            <span>Open File</span>
+            <span>{t('Buka File', 'Open File')}</span>
           </button>
 
           <button
             type="button"
             className="ae-tool-label-btn"
             onClick={onOpenFromLink}
-            title="Open project from Alight Motion share link, direct URL, or QR code"
+            title={t('Buka proyek dari link atau QR', 'Open project from share link or QR code')}
           >
             <LinkIcon size={13} />
-            <span>Open Link</span>
+            <span>{t('Buka Link', 'Open Link')}</span>
           </button>
 
           {hasProject && (
@@ -748,7 +751,11 @@ export function AeTopChrome({
                 className={`ae-ws-tab ${workspacePreset === ws ? 'is-active' : ''}`}
                 onClick={() => onSelectWorkspacePreset(ws)}
               >
-                {ws === 'standard' ? 'Standard' : ws === 'effects' ? 'Effects' : 'Compact'}
+                {ws === 'standard'
+                  ? t('Standar', 'Standard')
+                  : ws === 'effects'
+                    ? t('Efek', 'Effects')
+                    : t('Ringkas', 'Compact')}
               </button>
             ))}
           </div>

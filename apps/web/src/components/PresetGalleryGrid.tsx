@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLang } from '../i18n.js';
 import {
   ArrowRightIcon,
   FilmIcon,
@@ -270,6 +271,7 @@ export function PresetGalleryGrid({
   onDeletePreset,
   onAttachPreviewVideo,
 }: PresetGalleryGridProps) {
+  const { t } = useLang();
   const [query, setQuery] = useState('');
   const [aspect, setAspect] = useState<GalleryFilterOptions['aspect']>('all');
   const [photoBucket, setPhotoBucket] = useState<GalleryFilterOptions['photoBucket']>('all');
@@ -294,10 +296,14 @@ export function PresetGalleryGrid({
     return (
       <section className="sts-gallery-section">
         <div className="sts-gallery-empty">
-          <div style={{ fontSize: 16, fontWeight: 900 }}>Galeri Preset Masih Kosong</div>
+          <div style={{ fontSize: 16, fontWeight: 900 }}>
+            {t('Galeri Preset Masih Kosong', 'Your Preset Gallery Is Empty')}
+          </div>
           <div style={{ fontSize: 13.5, fontWeight: 600, color: '#4b5563' }}>
-            Setiap preset yang kamu buka di atas akan tersimpan otomatis di sini agar bisa langsung
-            dipakai lagi kapan saja.
+            {t(
+              'Setiap preset yang kamu buka di atas akan tersimpan otomatis di sini agar bisa langsung dipakai lagi kapan saja.',
+              'Every preset you open above is saved automatically here so you can reuse it anytime.',
+            )}
           </div>
         </div>
       </section>
@@ -308,16 +314,21 @@ export function PresetGalleryGrid({
     <section className="sts-gallery-section">
       <div className="sts-gallery-header">
         <div>
-          <div className="sts-card-title">Galeri Presetku ({filtered.length})</div>
+          <div className="sts-card-title">
+            {t('Galeri Presetku', 'My Preset Gallery')} ({filtered.length})
+          </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#4b5563', marginTop: 2 }}>
-            Arahkan kursor atau ketuk kartu untuk melihat preview video
+            {t(
+              'Arahkan kursor atau ketuk kartu untuk melihat preview video',
+              'Hover or tap a card to preview the video',
+            )}
           </div>
         </div>
 
         <input
           type="search"
           className="sts-input sts-gal-search"
-          placeholder="Cari judul preset…"
+          placeholder={t('Cari judul preset…', 'Search preset title…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

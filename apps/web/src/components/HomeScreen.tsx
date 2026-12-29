@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from 'react';
 import type { AmProject } from '@web-motion/am-core';
+import { LanguageToggle, useLang } from '../i18n.js';
 import type { SavedFontRecord, SavedProjectRecord } from '../storage/projectLibraryDb.js';
 import {
   ArrowDownIcon,
@@ -165,6 +166,7 @@ export function HomeScreen({
   onDeleteFont,
   onReturnToEditor,
 }: HomeScreenProps) {
+  const { t } = useLang();
   const [activeTab, setActiveTab] = useState<HomeTab>('home');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<RecentViewMode>('list');
@@ -310,12 +312,15 @@ export function HomeScreen({
       {/* Left Sidebar Rail (After Effects Home Screen Layout) */}
       <aside className="ae-home-rail" aria-label="Preset Studio Home navigation">
         <div>
-          <div className="ae-home-brand">
-            <div className="ae-home-mark">PS</div>
-            <div className="ae-home-brand-text">
-              <span className="ae-home-brand-name">Preset Studio</span>
-              <span className="ae-home-brand-sub">WebGL 2 · {effectCount} FX</span>
+          <div className="ae-home-brand" style={{ justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="ae-home-mark">PS</div>
+              <div className="ae-home-brand-text">
+                <span className="ae-home-brand-name">Preset Studio</span>
+                <span className="ae-home-brand-sub">WebGL 2 · {effectCount} FX</span>
+              </div>
             </div>
+            <LanguageToggle variant="pro" />
           </div>
 
           <div className="ae-home-cta-stack">
@@ -333,7 +338,7 @@ export function HomeScreen({
               }
             >
               <PlusIcon size={14} />
-              New Composition
+              {t('Komposisi Baru', 'New Composition')}
             </button>
             <button
               type="button"
@@ -341,7 +346,7 @@ export function HomeScreen({
               onClick={() => xmlInputRef.current?.click()}
             >
               <FolderXmlIcon size={14} />
-              Open Project (.xml / .amproj)…
+              {t('Buka File (.xml / .amproj)…', 'Open Project (.xml / .amproj)…')}
             </button>
             <button
               type="button"
@@ -349,7 +354,7 @@ export function HomeScreen({
               onClick={onOpenFromLink}
             >
               <LinkIcon size={14} />
-              Open from Link / QR…
+              {t('Buka dari Link / QR…', 'Open from Link / QR…')}
             </button>
           </div>
 
@@ -361,7 +366,7 @@ export function HomeScreen({
             >
               <span className="ae-home-nav-left">
                 <HomeIcon size={14} />
-                <span>Home</span>
+                <span>{t('Beranda', 'Home')}</span>
               </span>
               {savedProjects.length > 0 && (
                 <span className="ae-home-nav-count wm-mono">{savedProjects.length}</span>
@@ -375,7 +380,7 @@ export function HomeScreen({
             >
               <span className="ae-home-nav-left">
                 <SlidersIcon size={14} />
-                <span>Composition Setup</span>
+                <span>{t('Ukuran Komposisi', 'Composition Setup')}</span>
               </span>
             </button>
 
@@ -386,7 +391,7 @@ export function HomeScreen({
             >
               <span className="ae-home-nav-left">
                 <FontIcon size={14} />
-                <span>Custom Fonts</span>
+                <span>{t('Font Kustom', 'Custom Fonts')}</span>
               </span>
               {savedFonts.length > 0 && (
                 <span className="ae-home-nav-count wm-mono">{savedFonts.length}</span>
@@ -431,11 +436,12 @@ export function HomeScreen({
           <>
             <header className="ae-home-header">
               <div>
-                <h1>Welcome to Preset Studio</h1>
+                <h1>{t('Selamat Datang di Preset Studio', 'Welcome to Preset Studio')}</h1>
                 <p>
-                  Open an Alight Motion <span className="wm-mono">.xml</span> /{' '}
-                  <span className="wm-mono">.amproj</span> project or share link, resume a recent
-                  composition, or try the built-in WebGL 2 demo preset.
+                  {t(
+                    'Buka file atau link preset Alight Motion, lanjutkan proyek terakhir, atau coba preset demo langsung di browser.',
+                    'Open an Alight Motion project file or share link, resume a recent composition, or try the built-in demo preset.',
+                  )}
                 </p>
               </div>
 
@@ -447,7 +453,7 @@ export function HomeScreen({
                     onClick={onTryDemoPreset}
                   >
                     <CompFromFootageIcon size={14} />
-                    Try Demo Preset
+                    {t('Coba Preset Demo', 'Try Demo Preset')}
                   </button>
                 )}
                 {hasLocalSample && (
@@ -465,10 +471,12 @@ export function HomeScreen({
                   type="button"
                   className="wm-btn"
                   onClick={onReturnToEditor}
-                  title="Enter the After Effects workspace directly"
+                  title={t('Masuk langsung ke ruang kerja Editor Teknis', 'Enter the Pro Editor workspace directly')}
                 >
                   <CompIcon size={14} />
-                  {activeProject ? 'Go to Composition' : 'Open Empty Workspace'}
+                  {activeProject
+                    ? t('Buka Komposisi Aktif', 'Go to Composition')
+                    : t('Buka Workspace Kosong', 'Open Empty Workspace')}
                 </button>
               </div>
             </header>
@@ -476,13 +484,13 @@ export function HomeScreen({
             {/* Quick Start Composition Presets */}
             <section className="ae-home-section" aria-label="Quick start presets">
               <div className="ae-home-section-head">
-                <h2>New Composition Presets</h2>
+                <h2>{t('Preset Komposisi Baru', 'New Composition Presets')}</h2>
                 <button
                   type="button"
                   className="wm-btn wm-btn-sm wm-btn-ghost"
                   onClick={() => setActiveTab('custom-comp')}
                 >
-                  Custom Dimensions…
+                  {t('Ukuran Kustom…', 'Custom Dimensions…')}
                 </button>
               </div>
 
