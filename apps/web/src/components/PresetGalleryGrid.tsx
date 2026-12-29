@@ -1,0 +1,410 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRightIcon,
+  FilmIcon,
+  PlayIcon,
+  StarIcon,
+  TrashIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+} from './StudioIcons.js';
+import {
+  filterAndSortGalleryPresets,
+  type GalleryFilterOptions,
+  type GalleryPresetRecord,
+} from '../storage/presetGalleryDb.js';
+
+export interface PresetGalleryGridProps {
+  items: GalleryPresetRecord[];
+  onOpenPreset: (item: GalleryPresetRecord) => void;
+  onToggleFavorite: (id: string) => void;
+  onDeletePreset: (id: string) => void;
+  onAttachPreviewVideo: (id: string, file: File) => void;
+}
+
+function formatSecShort(ms: number): string {
+  const s = Math.max(0, ms / 1000);
+  return `${s.toFixed(1)}s`;
+}
+
+interface GalleryCardProps {
+  item: GalleryPresetRecord;
+  isActiveVideo: boolean;
+  isUnmuted: boolean;
+  onRequestPlay: (id: string) => void;
+  onRequestPause: (id: string) => void;
+  onToggleMute: (id: string) => void;
+  onOpen: (item: GalleryPresetRecord) => void;
+  onToggleFavorite: (id: string) => void;
+  onDelete: (id: string) => void;
+  onAttachPreviewVideo: (id: string, file: File) => void;
+}
+
+function GalleryCard({
+  item,
+  isActiveVideo,
+  isUnmuted,
+  onRequestPlay,
+  onRequestPause,
+  onToggleMute,
+  onOpen,
+  onToggleFavorite,
+  onDelete,
+  onAttachPreviewVideo,
+}: GalleryCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+
+  // Manage Blob URL lifecycle strictly per previewVideoBlob
+  useEffect(() => {
+    if (!item.previewVideoBlob) {
+      setVideoUrl(null);
+      return;
+    }
+    const typedBlob = item.previewVideoBlob.type
+      ? item.previewVideoBlob
+      : new Blob([item.previewVideoBlob], { type: 'video/mp4' });
+    const url = URL.createObjectURL(typedBlob);
+    setVideoUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [item.previewVideoBlob]);
+
+  // Singleton PlaybackCoordinator enforcement: only active card plays
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !videoUrl) return;
+    vid.muted = !isUnmuted;
+    if (isActiveVideo) {
+      const p = vid.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // Browser autoplay policy blocked unmuted play -> fallback to muted play
+          vid.muted = true;
+          void vid.play().catch(() => {});
+        });
+      }
+    } else {
+      vid.pause();
+    }
+  }, [isActiveVideo, isUnmuted, videoUrl]);
+
+  // Auto-pause if card scrolls out of viewport (keeps RAM & decoder usage minimal)
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || !videoUrl || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry && !entry.isIntersecting && isActiveVideo) {
+          onRequestPause(item.id);
+        }
+      },
+      { threshold: 0.15 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [isActiveVideo, item.id, onRequestPause, videoUrl]);
+
+  return (
+    <div
+      ref={cardRef}
+      className="sts-gal-card"
+      onMouseEnter={() => {
+        if (videoUrl) onRequestPlay(item.id);
+      }}
+      onMouseLeave={() => {
+        if (isActiveVideo) onRequestPause(item.id);
+      }}
+    >
+      <div
+        className="sts-gal-media"
+        onClick={() => {
+          if (videoUrl) {
+            if (isActiveVideo) {
+              onRequestPause(item.id);
+            } else {
+              onRequestPlay(item.id);
+            }
+          } else {
+            onOpen(item);
+          }
+        }}
+      >
+        {videoUrl ? (
+          <video
+            ref={videoRef}
+            src={videoUrl}
+            poster={item.posterDataUrl}
+            className="sts-gal-video"
+            preload="metadata"
+            playsInline
+            loop
+            muted={!isUnmuted}
+          />
+        ) : (
+          <>
+            {item.posterDataUrl ? (
+              <img src={item.posterDataUrl} alt={item.title} className="sts-gal-poster" loading="lazy" />
+            ) : (
+              <div className="sts-gal-empty-poster">AM</div>
+            )}
+            <div className="sts-gal-hover-hint">
+              <span>Belum ada video preview</span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>
+                Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai
+              </span>
+            </div>
+          </>
+        )}
+
+        {/* Top-left badges */}
+        <div className="sts-gal-badges-top">
+          <span className="sts-gal-pill">{item.aspectLabel}</span>
+          <span className="sts-gal-pill sts-gal-pill-green">{item.photoSlotCount} Foto</span>
+        </div>
+
+        {/* Top-right favorite star */}
+        <button
+          type="button"
+          className={`sts-gal-icon-btn sts-gal-fav-btn ${item.favorite ? 'is-fav' : ''}`}
+          title={item.favorite ? 'Hapus dari favorit' : 'Tandai favorit'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite(item.id);
+          }}
+        >
+          <StarIcon size={15} filled={item.favorite} />
+        </button>
+
+        {/* Bottom overlay: duration + speaker button when preview video exists */}
+        <div className="sts-gal-media-bottom">
+          <span
+            className={`sts-gal-pill ${videoUrl && isActiveVideo ? 'sts-gal-pill-green' : ''}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          >
+            {videoUrl && <PlayIcon size={11} />}
+            <span>
+              {videoUrl
+                ? isActiveVideo
+                  ? 'Memutar'
+                  : formatSecShort(item.durationMs)
+                : formatSecShort(item.durationMs)}
+            </span>
+          </span>
+          {videoUrl ? (
+            <button
+              type="button"
+              className="sts-gal-icon-btn"
+              title={isUnmuted && isActiveVideo ? 'Matikan suara' : 'Putar dengan suara'}
+              aria-label={isUnmuted && isActiveVideo ? 'Matikan suara' : 'Putar dengan suara'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleMute(item.id);
+              }}
+            >
+              {isActiveVideo && isUnmuted ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
+            </button>
+          ) : (
+            <span className="sts-gal-pill" style={{ opacity: 0.9 }}>
+              {item.packageBytes ? 'Siap dipakai' : 'Link'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="sts-gal-body">
+        <div className="sts-gal-title" title={item.title}>
+          {item.title}
+        </div>
+        <div className="sts-row" style={{ gap: 6 }}>
+          <button
+            type="button"
+            className="sts-btn sts-btn-primary sts-btn-sm"
+            style={{ flex: 1 }}
+            onClick={() => onOpen(item)}
+          >
+            <span>Pakai Preset</span>
+            <ArrowRightIcon size={14} />
+          </button>
+          <label
+            className="sts-btn sts-btn-sm"
+            title="Pasang video contoh MP4 ke kartu ini"
+            aria-label="Pasang video contoh MP4 ke kartu ini"
+            style={{ padding: '7px 10px' }}
+          >
+            <FilmIcon size={15} />
+            <input
+              type="file"
+              accept="video/mp4,video/webm"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) onAttachPreviewVideo(item.id, f);
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className="sts-btn sts-btn-sm"
+            title="Hapus dari galeri"
+            aria-label="Hapus dari galeri"
+            style={{ padding: '7px 10px' }}
+            onClick={() => onDelete(item.id)}
+          >
+            <TrashIcon size={14} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PresetGalleryGrid({
+  items,
+  onOpenPreset,
+  onToggleFavorite,
+  onDeletePreset,
+  onAttachPreviewVideo,
+}: PresetGalleryGridProps) {
+  const [query, setQuery] = useState('');
+  const [aspect, setAspect] = useState<GalleryFilterOptions['aspect']>('all');
+  const [photoBucket, setPhotoBucket] = useState<GalleryFilterOptions['photoBucket']>('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+
+  // Singleton PlaybackCoordinator state: max 1 playing video at any time
+  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const [unmutedVideoId, setUnmutedVideoId] = useState<string | null>(null);
+
+  const filtered = useMemo(
+    () =>
+      filterAndSortGalleryPresets(items, {
+        query,
+        aspect,
+        photoBucket,
+        onlyFavorites,
+      }),
+    [items, query, aspect, photoBucket, onlyFavorites],
+  );
+
+  if (items.length === 0) {
+    return (
+      <section className="sts-gallery-section">
+        <div className="sts-gallery-empty">
+          <div style={{ fontSize: 16, fontWeight: 900 }}>Galeri Preset Masih Kosong</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600, color: '#4b5563' }}>
+            Setiap preset yang kamu buka di atas akan tersimpan otomatis di sini agar bisa langsung
+            dipakai lagi kapan saja.
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="sts-gallery-section">
+      <div className="sts-gallery-header">
+        <div>
+          <div className="sts-card-title">Galeri Presetku ({filtered.length})</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#4b5563', marginTop: 2 }}>
+            Arahkan kursor atau ketuk kartu untuk melihat preview video
+          </div>
+        </div>
+
+        <input
+          type="search"
+          className="sts-input sts-gal-search"
+          placeholder="Cari judul preset…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+
+      {/* Filter Bar */}
+      <div className="sts-gallery-filters">
+        <div className="sts-pill-group">
+          {(
+            [
+              ['all', 'Semua Rasio'],
+              ['9:16', '9:16'],
+              ['1:1', '1:1'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              className={`sts-pill-tab sts-pill-tab-sm ${aspect === val ? 'is-active' : ''}`}
+              onClick={() => setAspect(val)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="sts-pill-group">
+          {(
+            [
+              ['all', 'Semua Foto'],
+              ['1', '1 Foto'],
+              ['2-3', '2–3 Foto'],
+              ['4+', '4+ Foto'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              className={`sts-pill-tab sts-pill-tab-sm ${photoBucket === val ? 'is-active' : ''}`}
+              onClick={() => setPhotoBucket(val)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`sts-btn sts-btn-sm ${onlyFavorites ? 'sts-btn-primary' : ''}`}
+          onClick={() => setOnlyFavorites((v) => !v)}
+        >
+          <StarIcon size={13} filled /><span>Favorit</span>
+        </button>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="sts-gallery-empty">
+          Tidak ada preset yang cocok dengan filter ini.
+        </div>
+      ) : (
+        <div className="sts-gallery-grid">
+          {filtered.map((item) => (
+            <GalleryCard
+              key={item.id}
+              item={item}
+              isActiveVideo={activeVideoId === item.id}
+              isUnmuted={unmutedVideoId === item.id}
+              onRequestPlay={(id) => setActiveVideoId(id)}
+              onRequestPause={(id) => {
+                setActiveVideoId((curr) => (curr === id ? null : curr));
+              }}
+              onToggleMute={(id) => {
+                if (activeVideoId === id && unmutedVideoId === id) {
+                  setUnmutedVideoId(null);
+                } else {
+                  setActiveVideoId(id);
+                  setUnmutedVideoId(id);
+                }
+              }}
+              onOpen={onOpenPreset}
+              onToggleFavorite={onToggleFavorite}
+              onDelete={onDeletePreset}
+              onAttachPreviewVideo={onAttachPreviewVideo}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

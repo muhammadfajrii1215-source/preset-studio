@@ -1,0 +1,12 @@
+name = "preset-studio-link-proxy"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Restrict to your production domain(s) before going public, e.g.:
+# ALLOWED_ORIGINS = "https://<your-username>.github.io,http://localhost:5173"
+ALLOWED_ORIGINS = "https://muhammadfajrii1215-source.github.io,http://localhost:5173"
+
+# Optional comma-separated extra HTTPS download hosts (supports "*.domain.com"):
+# EXTRA_DOWNLOAD_HOSTS = "cdn.example.com,*.r2.dev"
+EXTRA_DOWNLOAD_HOSTS = ""
