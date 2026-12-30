@@ -12,6 +12,10 @@ export interface GalleryPresetRecord {
   lastUsedAt: number;
   posterDataUrl?: string;
   previewVideoBlob?: Blob;
+  previewVideoUrl?: string;
+  creatorHandle?: string;
+  tiktokUrl?: string;
+  isBuiltIn?: boolean;
   packageBytes?: ArrayBuffer;
 }
 
@@ -141,6 +145,10 @@ export async function upsertGalleryPreset(
     createdAt: existing?.createdAt ?? incoming.createdAt ?? Date.now(),
     posterDataUrl: incoming.posterDataUrl ?? existing?.posterDataUrl,
     previewVideoBlob: incoming.previewVideoBlob ?? existing?.previewVideoBlob,
+    previewVideoUrl: incoming.previewVideoUrl ?? existing?.previewVideoUrl,
+    creatorHandle: incoming.creatorHandle ?? existing?.creatorHandle,
+    tiktokUrl: incoming.tiktokUrl ?? existing?.tiktokUrl,
+    isBuiltIn: incoming.isBuiltIn ?? existing?.isBuiltIn,
     packageBytes: incoming.packageBytes ?? existing?.packageBytes,
   };
 

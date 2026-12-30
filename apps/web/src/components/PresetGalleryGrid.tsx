@@ -53,25 +53,28 @@ function GalleryCard({
   onDelete,
   onAttachPreviewVideo,
 }: GalleryCardProps) {
+  const { t } = useLang();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [blobVideoUrl, setBlobVideoUrl] = useState<string | null>(null);
 
   // Manage Blob URL lifecycle strictly per previewVideoBlob
   useEffect(() => {
     if (!item.previewVideoBlob) {
-      setVideoUrl(null);
+      setBlobVideoUrl(null);
       return;
     }
     const typedBlob = item.previewVideoBlob.type
       ? item.previewVideoBlob
       : new Blob([item.previewVideoBlob], { type: 'video/mp4' });
     const url = URL.createObjectURL(typedBlob);
-    setVideoUrl(url);
+    setBlobVideoUrl(url);
     return () => {
       URL.revokeObjectURL(url);
     };
   }, [item.previewVideoBlob]);
+
+  const videoUrl = blobVideoUrl ?? item.previewVideoUrl ?? null;
 
   // Singleton PlaybackCoordinator enforcement: only active card plays
   useEffect(() => {
@@ -153,9 +156,12 @@ function GalleryCard({
               <div className="sts-gal-empty-poster">AM</div>
             )}
             <div className="sts-gal-hover-hint">
-              <span>Belum ada video preview</span>
+              <span>{t('Belum ada video preview', 'No preview video yet')}</span>
               <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>
-                Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai
+                {t(
+                  'Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai',
+                  'Click the video icon below to attach a sample clip, or tap the card to open',
+                )}
               </span>
             </div>
           </>
@@ -164,14 +170,20 @@ function GalleryCard({
         {/* Top-left badges */}
         <div className="sts-gal-badges-top">
           <span className="sts-gal-pill">{item.aspectLabel}</span>
-          <span className="sts-gal-pill sts-gal-pill-green">{item.photoSlotCount} Foto</span>
+          <span className="sts-gal-pill sts-gal-pill-green">
+            {item.photoSlotCount} {t('Foto', 'Photo')}
+          </span>
         </div>
 
         {/* Top-right favorite star */}
         <button
           type="button"
           className={`sts-gal-icon-btn sts-gal-fav-btn ${item.favorite ? 'is-fav' : ''}`}
-          title={item.favorite ? 'Hapus dari favorit' : 'Tandai favorit'}
+          title={
+            item.favorite
+              ? t('Hapus dari favorit', 'Remove from favorites')
+              : t('Tandai favorit', 'Add to favorites')
+          }
           onClick={(e) => {
             e.stopPropagation();
             onToggleFavorite(item.id);
@@ -190,7 +202,7 @@ function GalleryCard({
             <span>
               {videoUrl
                 ? isActiveVideo
-                  ? 'Memutar'
+                  ? t('Memutar', 'Playing')
                   : formatSecShort(item.durationMs)
                 : formatSecShort(item.durationMs)}
             </span>
@@ -199,8 +211,16 @@ function GalleryCard({
             <button
               type="button"
               className="sts-gal-icon-btn"
-              title={isUnmuted && isActiveVideo ? 'Matikan suara' : 'Putar dengan suara'}
-              aria-label={isUnmuted && isActiveVideo ? 'Matikan suara' : 'Putar dengan suara'}
+              title={
+                isUnmuted && isActiveVideo
+                  ? t('Matikan suara', 'Mute audio')
+                  : t('Putar dengan suara', 'Unmute audio')
+              }
+              aria-label={
+                isUnmuted && isActiveVideo
+                  ? t('Matikan suara', 'Mute audio')
+                  : t('Putar dengan suara', 'Unmute audio')
+              }
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleMute(item.id);
@@ -210,7 +230,7 @@ function GalleryCard({
             </button>
           ) : (
             <span className="sts-gal-pill" style={{ opacity: 0.9 }}>
-              {item.packageBytes ? 'Siap dipakai' : 'Link'}
+              {item.packageBytes ? t('Siap dipakai', 'Ready') : 'Link'}
             </span>
           )}
         </div>
@@ -220,6 +240,22 @@ function GalleryCard({
         <div className="sts-gal-title" title={item.title}>
           {item.title}
         </div>
+        {item.creatorHandle && (
+          <div
+            style={{
+              fontSize: 11.5,
+              fontWeight: 700,
+              color: '#4b5563',
+              marginTop: -4,
+              marginBottom: 4,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {item.creatorHandle}
+          </div>
+        )}
         <div className="sts-row" style={{ gap: 6 }}>
           <button
             type="button"
@@ -227,37 +263,41 @@ function GalleryCard({
             style={{ flex: 1 }}
             onClick={() => onOpen(item)}
           >
-            <span>Pakai Preset</span>
+            <span>{t('Pakai Preset', 'Use Preset')}</span>
             <ArrowRightIcon size={14} />
           </button>
-          <label
-            className="sts-btn sts-btn-sm"
-            title="Pasang video contoh MP4 ke kartu ini"
-            aria-label="Pasang video contoh MP4 ke kartu ini"
-            style={{ padding: '7px 10px' }}
-          >
-            <FilmIcon size={15} />
-            <input
-              type="file"
-              accept="video/mp4,video/webm"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (f) onAttachPreviewVideo(item.id, f);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            className="sts-btn sts-btn-sm"
-            title="Hapus dari galeri"
-            aria-label="Hapus dari galeri"
-            style={{ padding: '7px 10px' }}
-            onClick={() => onDelete(item.id)}
-          >
-            <TrashIcon size={14} />
-          </button>
+          {!item.isBuiltIn && (
+            <>
+              <label
+                className="sts-btn sts-btn-sm"
+                title={t('Pasang video contoh MP4 ke kartu ini', 'Attach a sample MP4 video')}
+                aria-label={t('Pasang video contoh MP4 ke kartu ini', 'Attach a sample MP4 video')}
+                style={{ padding: '7px 10px' }}
+              >
+                <FilmIcon size={15} />
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) onAttachPreviewVideo(item.id, f);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="sts-btn sts-btn-sm"
+                title={t('Hapus dari galeri', 'Delete from gallery')}
+                aria-label={t('Hapus dari galeri', 'Delete from gallery')}
+                style={{ padding: '7px 10px' }}
+                onClick={() => onDelete(item.id)}
+              >
+                <TrashIcon size={14} />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -315,12 +355,12 @@ export function PresetGalleryGrid({
       <div className="sts-gallery-header">
         <div>
           <div className="sts-card-title">
-            {t('Galeri Presetku', 'My Preset Gallery')} ({filtered.length})
+            {t('Galeri Preset', 'Preset Gallery')} ({filtered.length})
           </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#4b5563', marginTop: 2 }}>
             {t(
-              'Arahkan kursor atau ketuk kartu untuk melihat preview video',
-              'Hover or tap a card to preview the video',
+              'Pilih preset siap pakai atau arahkan kursor / ketuk kartu untuk preview video',
+              'Pick a ready-to-use preset, or hover / tap a card to preview',
             )}
           </div>
         </div>
@@ -339,7 +379,7 @@ export function PresetGalleryGrid({
         <div className="sts-pill-group">
           {(
             [
-              ['all', 'Semua Rasio'],
+              ['all', t('Semua Rasio', 'All Ratios')],
               ['9:16', '9:16'],
               ['1:1', '1:1'],
             ] as const
@@ -358,10 +398,10 @@ export function PresetGalleryGrid({
         <div className="sts-pill-group">
           {(
             [
-              ['all', 'Semua Foto'],
-              ['1', '1 Foto'],
-              ['2-3', '2–3 Foto'],
-              ['4+', '4+ Foto'],
+              ['all', t('Semua Foto', 'All Photos')],
+              ['1', t('1 Foto', '1 Photo')],
+              ['2-3', t('2–3 Foto', '2–3 Photos')],
+              ['4+', t('4+ Foto', '4+ Photos')],
             ] as const
           ).map(([val, label]) => (
             <button
@@ -380,13 +420,13 @@ export function PresetGalleryGrid({
           className={`sts-btn sts-btn-sm ${onlyFavorites ? 'sts-btn-primary' : ''}`}
           onClick={() => setOnlyFavorites((v) => !v)}
         >
-          <StarIcon size={13} filled /><span>Favorit</span>
+          <StarIcon size={13} filled /><span>{t('Favorit', 'Favorites')}</span>
         </button>
       </div>
 
       {filtered.length === 0 ? (
         <div className="sts-gallery-empty">
-          Tidak ada preset yang cocok dengan filter ini.
+          {t('Tidak ada preset yang cocok dengan filter ini.', 'No presets match these filters.')}
         </div>
       ) : (
         <div className="sts-gallery-grid">

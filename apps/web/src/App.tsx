@@ -73,7 +73,6 @@ import type {
 import { EMPTY_EFFECT_CATALOG, loadEffectCatalog } from './catalogLoader.js';
 import { useLang } from './i18n.js';
 import type { SharedStudioSession } from './studioSession.js';
-import { buildDemoPresetPackage } from './import/demoPreset.js';
 import { HomeScreen, type NewCompPresetOptions } from './components/HomeScreen.js';
 import { AeTopChrome, type AeWorkspacePreset } from './components/AeTopChrome.js';
 import { AeLeftDock, type LeftDockTab } from './components/AeLeftDock.js';
@@ -1069,15 +1068,6 @@ export function App({ initialSession = null, onSwitchToSimpleMode }: AppProps = 
     },
     [loadXmlText, persistCurrentProjectToLibrary, renderAtTime, showToast, syncMediaAssetsFromRenderer],
   );
-
-  const handleTryDemoPreset = useCallback(async () => {
-    try {
-      const pkg = await buildDemoPresetPackage();
-      await handleImportUnpackedPackage(pkg, 0);
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to load demo preset.');
-    }
-  }, [handleImportUnpackedPackage]);
 
   // Seamless handoff from Simple Mode -> Technical Editor (preserves loaded preset, edited media, or pending link)
   useEffect(() => {
@@ -3017,7 +3007,6 @@ export function App({ initialSession = null, onSwitchToSimpleMode }: AppProps = 
             setLinkModalAutoStart(false);
             setShowLinkModal(true);
           }}
-          onTryDemoPreset={() => void handleTryDemoPreset()}
           onLoadLocalSample={() => void handleLoadLocalSample()}
           onOpenSavedProject={handleOpenSavedProject}
           onDuplicateSavedProject={handleDuplicateSavedProject}

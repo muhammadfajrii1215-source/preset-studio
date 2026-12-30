@@ -14,7 +14,6 @@ import {
 import { loadEffectCatalog } from '../catalogLoader.js';
 import { LanguageToggle, useLang } from '../i18n.js';
 import type { SharedStudioSession } from '../studioSession.js';
-import { buildDemoPresetPackage } from '../import/demoPreset.js';
 import {
   downloadProjectFromLink,
   fetchAlightLinkPreview,
@@ -89,6 +88,10 @@ import {
   upsertGalleryPreset,
   type GalleryPresetRecord,
 } from '../storage/presetGalleryDb.js';
+import {
+  findBuiltInPresetBySourceUrl,
+  mergeWithBuiltInPresets,
+} from '../storage/builtInPresets.js';
 import '../simple-studio.css';
 
 export interface SimpleTemplateStudioProps {
@@ -402,7 +405,7 @@ export function SimpleTemplateStudio({
 
   const refreshGallery = useCallback(async () => {
     const items = await listGalleryPresets();
-    setGalleryItems(items);
+    setGalleryItems(mergeWithBuiltInPresets(items));
   }, []);
 
   useEffect(() => {
@@ -679,25 +682,33 @@ export function SimpleTemplateStudio({
           (parsed.scene.width || 1080) / Math.max(1, parsed.scene.height || 1920),
         );
         const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
-        const galleryId = buildGalleryPresetId({
-          sourceUrl: srcMeta.sourceUrl,
-          sourceName: srcMeta.sourceName,
-          title: targetScene.title || parsed.scene.title || pkg.sourceName,
-          aspectLabel,
-        });
+        const matchedBuiltIn = findBuiltInPresetBySourceUrl(srcMeta.sourceUrl);
+        const galleryId =
+          matchedBuiltIn?.id ??
+          buildGalleryPresetId({
+            sourceUrl: srcMeta.sourceUrl,
+            sourceName: srcMeta.sourceName,
+            title: targetScene.title || parsed.scene.title || pkg.sourceName,
+            aspectLabel,
+          });
         activeGalleryIdRef.current = galleryId;
-        const posterDataUrl = canvasRef.current?.toDataURL('image/jpeg', 0.72);
+        const posterDataUrl =
+          matchedBuiltIn?.posterDataUrl ?? canvasRef.current?.toDataURL('image/jpeg', 0.72);
         await upsertGalleryPreset({
           id: galleryId,
-          title: targetScene.title || parsed.scene.title || pkg.sourceName,
-          sourceUrl: srcMeta.sourceUrl,
-          sourceName: srcMeta.sourceName,
-          aspectLabel,
-          photoSlotCount: summary.photoSlots.length,
-          durationMs: parsed.scene.totalTime || 0,
-          sceneCount: pkg.scenes.length,
+          title: matchedBuiltIn?.title ?? (targetScene.title || parsed.scene.title || pkg.sourceName),
+          sourceUrl: matchedBuiltIn?.sourceUrl ?? srcMeta.sourceUrl,
+          sourceName: matchedBuiltIn?.sourceName ?? srcMeta.sourceName,
+          aspectLabel: matchedBuiltIn?.aspectLabel ?? aspectLabel,
+          photoSlotCount: matchedBuiltIn?.photoSlotCount ?? summary.photoSlots.length,
+          durationMs: matchedBuiltIn?.durationMs ?? (parsed.scene.totalTime || 0),
+          sceneCount: matchedBuiltIn?.sceneCount ?? pkg.scenes.length,
           lastUsedAt: Date.now(),
           posterDataUrl,
+          previewVideoUrl: matchedBuiltIn?.previewVideoUrl,
+          creatorHandle: matchedBuiltIn?.creatorHandle,
+          tiktokUrl: matchedBuiltIn?.tiktokUrl,
+          isBuiltIn: matchedBuiltIn?.isBuiltIn,
           packageBytes: srcMeta.rawBytes,
         });
         void refreshGallery();
@@ -780,28 +791,6 @@ export function SimpleTemplateStudio({
       currentTimeMs: currentTimeRef.current,
     };
   }, [activeSceneIdx, activeTargetUrl, linkText, manualSelectedUrl, project, resolvedSmartUrl, unpackedPkg]);
-
-  const handleLoadDemoPreset = async () => {
-    if (loadingProject) return;
-    setLoadingProject(true);
-    setErrorMessage('');
-    setStatusMessage('Menyiapkan preset demo…');
-    try {
-      const pkg = await buildDemoPresetPackage();
-      activeSourceRef.current = {
-        sourceName: pkg.sourceName,
-      };
-      setStatusMessage('');
-      await hydrateScene(pkg, 0, autoQualityRef.current);
-    } catch (err) {
-      setErrorMessage(
-        formatUserFriendlyError(err, 'Gagal memuat preset demo.'),
-      );
-      setStatusMessage('');
-    } finally {
-      setLoadingProject(false);
-    }
-  };
 
   // Apply non-destructive text/overlay patches
   const applyPatches = useCallback(
@@ -923,11 +912,15 @@ export function SimpleTemplateStudio({
     void refreshGallery();
   };
 
-  // Open a saved preset directly from Gallery
+  // Open a saved or built-in preset directly from Gallery
   const handleOpenFromGallery = async (item: GalleryPresetRecord) => {
     setErrorMessage('');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     if (item.packageBytes) {
       setLoadingProject(true);
+      setStatusMessage(t('Membuka preset…', 'Opening preset…'));
       try {
         const bytes = new Uint8Array(item.packageBytes);
         activeSourceRef.current = {
@@ -940,9 +933,11 @@ export function SimpleTemplateStudio({
         const matchedIdx = pkg.scenes.findIndex((sc) =>
           item.aspectLabel === '1:1' ? sc.title.includes('1:1') : sc.title.includes('9:16'),
         );
+        setStatusMessage('');
         await hydrateScene(pkg, matchedIdx >= 0 ? matchedIdx : 0, autoQualityRef.current);
       } catch (err) {
         setErrorMessage(formatUserFriendlyError(err, 'Gagal membuka preset tersimpan.'));
+        setStatusMessage('');
       } finally {
         setLoadingProject(false);
       }
@@ -954,22 +949,34 @@ export function SimpleTemplateStudio({
       const parsed = parseProjectLink(item.sourceUrl);
       if (parsed && !isSocialVideoUrl(parsed)) {
         setLoadingProject(true);
+        setStatusMessage(
+          t(`Mengunduh preset "${item.title}"…`, `Downloading preset "${item.title}"…`),
+        );
+        setDownloadProgress(null);
         try {
-          const dl = await downloadProjectFromLink(parsed);
+          const dl = await downloadProjectFromLink(parsed, {
+            onProgress: (p) => setDownloadProgress({ loaded: p.loaded, total: p.total ?? 0 }),
+          });
           activeSourceRef.current = {
             sourceUrl: parsed.toString(),
             sourceName: dl.fileName,
             rawBytes: dl.bytes.slice().buffer,
           };
           const pkg = unpackProjectPayload(dl.bytes, dl.fileName);
+          if (pkg.scenes.length === 0) {
+            throw new Error('Paket tidak berisi proyek Alight Motion yang valid.');
+          }
           const matchedIdx = pkg.scenes.findIndex((sc) =>
             item.aspectLabel === '1:1' ? sc.title.includes('1:1') : sc.title.includes('9:16'),
           );
+          setStatusMessage('');
           await hydrateScene(pkg, matchedIdx >= 0 ? matchedIdx : 0, autoQualityRef.current);
         } catch (err) {
           setErrorMessage(formatUserFriendlyError(err, 'Gagal membuka preset dari link.'));
+          setStatusMessage('');
         } finally {
           setLoadingProject(false);
+          setDownloadProgress(null);
         }
       }
     }
@@ -1566,16 +1573,6 @@ export function SimpleTemplateStudio({
 
               <button
                 type="button"
-                className="sts-btn sts-btn-mint sts-btn-lg"
-                disabled={loadingProject}
-                onClick={() => void handleLoadDemoPreset()}
-              >
-                <SparklesIcon size={16} />
-                <span>{t('Coba Demo', 'Try Demo')}</span>
-              </button>
-
-              <button
-                type="button"
                 className="sts-btn sts-btn-lg"
                 disabled={loadingProject}
                 onClick={() => fileInputRef.current?.click()}
@@ -1597,7 +1594,15 @@ export function SimpleTemplateStudio({
             items={galleryItems}
             onOpenPreset={(item) => void handleOpenFromGallery(item)}
             onToggleFavorite={(id) => {
-              void toggleGalleryPresetFavorite(id).then(() => refreshGallery());
+              const target = galleryItems.find((g) => g.id === id);
+              if (target?.isBuiltIn) {
+                void upsertGalleryPreset({
+                  ...target,
+                  favorite: !target.favorite,
+                }).then(() => refreshGallery());
+              } else {
+                void toggleGalleryPresetFavorite(id).then(() => refreshGallery());
+              }
             }}
             onDeletePreset={(id) => {
               void deleteGalleryPreset(id).then(() => refreshGallery());
@@ -2149,12 +2154,12 @@ export function SimpleTemplateStudio({
                 <span className="sts-guide-num">1</span>
                 <div>
                   <div className="sts-guide-step-title">
-                    {t('Tempel Link atau Upload File Preset', 'Paste a Link or Upload a Preset File')}
+                    {t('Pilih dari Galeri, Tempel Link, atau Upload File', 'Pick from Gallery, Paste a Link, or Upload')}
                   </div>
                   <div className="sts-guide-step-desc">
                     {t(
-                      'Salin link video TikTok yang berisi preset (atau link Alight Motion / Google Drive), lalu klik Muat Preset. Bisa juga tekan Coba Demo atau Upload File.',
-                      'Copy a TikTok video link containing a preset (or an Alight Motion / Google Drive link), then click Load Preset. You can also press Try Demo or Upload File.',
+                      'Langsung pilih preset siap pakai di Galeri Preset di bawah, tempel link video TikTok / Alight Motion / Google Drive, atau klik Upload File.',
+                      'Pick a ready-to-use preset from the Preset Gallery below, paste a TikTok / Alight Motion / Google Drive link, or click Upload File.',
                     )}
                   </div>
                 </div>

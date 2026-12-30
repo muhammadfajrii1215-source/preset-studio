@@ -51,7 +51,6 @@ export interface HomeScreenProps {
   onCreateProject: (opts: NewCompPresetOptions) => void;
   onOpenXmlFile: (file: File) => void;
   onOpenFromLink: () => void;
-  onTryDemoPreset?: () => void;
   onLoadLocalSample: () => void;
   onOpenSavedProject: (record: SavedProjectRecord) => void | Promise<void>;
   onDuplicateSavedProject: (record: SavedProjectRecord) => void | Promise<void>;
@@ -157,7 +156,6 @@ export function HomeScreen({
   onCreateProject,
   onOpenXmlFile,
   onOpenFromLink,
-  onTryDemoPreset,
   onLoadLocalSample,
   onOpenSavedProject,
   onDuplicateSavedProject,
@@ -445,23 +443,13 @@ export function HomeScreen({
                 <h1>{t('Selamat Datang di Preset Studio', 'Welcome to Preset Studio')}</h1>
                 <p>
                   {t(
-                    'Buka file atau link preset Alight Motion, lanjutkan proyek terakhir, atau coba preset demo langsung di browser.',
-                    'Open an Alight Motion project file or share link, resume a recent composition, or try the built-in demo preset.',
+                    'Buka file atau link preset Alight Motion, atau lanjutkan proyek terakhir langsung di browser.',
+                    'Open an Alight Motion project file or share link, or resume a recent composition right in the browser.',
                   )}
                 </p>
               </div>
 
               <div className="ae-home-header-actions">
-                {onTryDemoPreset && (
-                  <button
-                    type="button"
-                    className="wm-btn wm-btn-accent-outline"
-                    onClick={onTryDemoPreset}
-                  >
-                    <CompFromFootageIcon size={14} />
-                    {t('Coba Preset Demo', 'Try Demo Preset')}
-                  </button>
-                )}
                 {hasLocalSample && (
                   <button
                     type="button"
