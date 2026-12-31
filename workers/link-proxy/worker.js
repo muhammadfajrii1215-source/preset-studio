@@ -192,8 +192,8 @@ function mapCatalogRow(row, workerOrigin) {
     durationMs: Number(row.duration_ms),
     sceneCount: Number(row.scene_count),
     hasAudio: Boolean(row.has_audio),
-    posterDataUrl: `${workerOrigin}/media/${row.cover_key}`,
-    previewVideoUrl: `${workerOrigin}/media/${row.preview_key}`,
+    posterDataUrl: `${workerOrigin}/media/${row.cover_key}?v=${Number(row.updated_at || row.created_at || 1)}`,
+    previewVideoUrl: `${workerOrigin}/media/${row.preview_key}?v=${Number(row.updated_at || row.created_at || 1)}`,
     likeCount: Number(row.like_count || 0),
     createdAt: Number(row.created_at),
     lastUsedAt: Number(row.updated_at),
@@ -950,7 +950,12 @@ async function handleMediaRequest(key, request, env, ctx) {
   }
 
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const cacheReq = new Request(new URL(request.url).origin + `/media/${key}`, { method: 'GET' });
+  const reqUrlObj = new URL(request.url);
+  const ver = reqUrlObj.searchParams.get('v');
+  const cacheReq = new Request(
+    `${reqUrlObj.origin}/media/${key}${ver ? `?v=${encodeURIComponent(ver)}` : ''}`,
+    { method: 'GET' },
+  );
   let fullBuf = null;
   if (cache) {
     const cached = await cache.match(cacheReq);
