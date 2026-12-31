@@ -76,8 +76,8 @@ export function filterAndSortGalleryPresets(
       return true;
     })
     .sort((a, b) => {
-      if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
-      return b.lastUsedAt - a.lastUsedAt;
+      if (b.lastUsedAt !== a.lastUsedAt) return b.lastUsedAt - a.lastUsedAt;
+      return a.id.localeCompare(b.id);
     });
 }
 

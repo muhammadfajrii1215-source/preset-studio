@@ -52,7 +52,7 @@ describe('presetGalleryDb helpers', () => {
       makeRecord({ id: 'c', title: 'Dump 5 Foto', aspectLabel: '9:16', photoSlotCount: 5, lastUsedAt: 500 }),
     ];
 
-    expect(filterAndSortGalleryPresets(items, {}).map((i) => i.id)).toEqual(['b', 'c', 'a']);
+    expect(filterAndSortGalleryPresets(items, {}).map((i) => i.id)).toEqual(['c', 'a', 'b']);
     expect(filterAndSortGalleryPresets(items, { aspect: '9:16', photoBucket: '2-3' }).map((i) => i.id)).toEqual(['a']);
     expect(filterAndSortGalleryPresets(items, { photoBucket: '4+' }).map((i) => i.id)).toEqual(['c']);
     expect(filterAndSortGalleryPresets(items, { onlyFavorites: true }).map((i) => i.id)).toEqual(['b']);

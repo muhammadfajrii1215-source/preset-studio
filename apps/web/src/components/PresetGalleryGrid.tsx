@@ -36,15 +36,45 @@ function getMaxAmbientCount(pageHidden: boolean, reducedMotion: boolean): number
   return window.innerWidth <= 640 ? 2 : 4;
 }
 
+const GALLERY_VOLUME_STORAGE_KEY = 'sts_gallery_volume';
+
+function loadSavedGalleryVolume(): number {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = Number.parseFloat(window.localStorage.getItem(GALLERY_VOLUME_STORAGE_KEY) ?? '');
+      if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  return 0.8;
+}
+
+function saveGalleryVolume(val: number): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(GALLERY_VOLUME_STORAGE_KEY, String(val));
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
 interface GalleryCardProps {
   item: GalleryPresetRecord;
   isHovered: boolean;
   isAmbient: boolean;
   soundEnabled: boolean;
+  volume: number;
   autoplayBlocked: boolean;
   onHoverEnter: (id: string) => void;
   onHoverLeave: (id: string) => void;
   onToggleGlobalSound: () => void;
+  onChangeVolume: (nextVol: number) => void;
   onAutoplayBlocked: () => void;
   onRegisterElement: (id: string, el: HTMLElement | null) => void;
   onOpen: (item: GalleryPresetRecord) => void;
@@ -58,10 +88,12 @@ function GalleryCard({
   isHovered,
   isAmbient,
   soundEnabled,
+  volume,
   autoplayBlocked,
   onHoverEnter,
   onHoverLeave,
   onToggleGlobalSound,
+  onChangeVolume,
   onAutoplayBlocked,
   onRegisterElement,
   onOpen,
@@ -72,6 +104,9 @@ function GalleryCard({
   const { t, lang } = useLang();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
+  const volTrackRef = useRef<HTMLDivElement | null>(null);
+  const draggingVolRef = useRef<boolean>(false);
+  const [volDragging, setVolDragging] = useState(false);
   const [blobVideoUrl, setBlobVideoUrl] = useState<string | null>(null);
 
   // Manage Blob URL lifecycle strictly per previewVideoBlob
@@ -92,12 +127,14 @@ function GalleryCard({
 
   const videoUrl = blobVideoUrl ?? item.previewVideoUrl ?? null;
   const shouldMountVideo = Boolean(videoUrl) && (isHovered || isAmbient);
-  const shouldUnmute = isHovered && soundEnabled && !autoplayBlocked;
+  const shouldUnmute = isHovered && soundEnabled && !autoplayBlocked && volume > 0;
+  const effectiveVolume = shouldUnmute ? volume : 0;
 
-  // Enforce hover-sound vs ambient-muted playback cleanly without remounting
+  // Enforce hover-sound + volume vs ambient-muted playback cleanly without remounting
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !shouldMountVideo) return;
+    vid.volume = clamp01(volume);
     vid.muted = !shouldUnmute;
     const p = vid.play();
     if (p && typeof p.catch === 'function') {
@@ -109,7 +146,19 @@ function GalleryCard({
         void vid.play().catch(() => {});
       });
     }
-  }, [shouldMountVideo, shouldUnmute, onAutoplayBlocked, videoUrl]);
+  }, [shouldMountVideo, shouldUnmute, volume, onAutoplayBlocked, videoUrl]);
+
+  const applyVolumeFromClientY = useCallback(
+    (clientY: number) => {
+      const track = volTrackRef.current;
+      if (!track) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      const next = clamp01(1 - (clientY - rect.top) / rect.height);
+      onChangeVolume(Math.round(next * 100) / 100);
+    },
+    [onChangeVolume],
+  );
 
   // Direct DOM progress bar loop (zero React re-renders)
   useEffect(() => {
@@ -200,28 +249,98 @@ function GalleryCard({
           {formatDurationClock(item.durationMs)}
         </span>
 
-        {/* Hover-only bottom-right speaker toggle */}
+        {/* Hover-only bottom-right vertical volume slider capsule */}
         {isHovered && videoUrl && (
-          <button
-            type="button"
-            className={`sts-gal-sound-btn ${shouldUnmute ? 'is-sound-on' : ''}`}
-            title={
-              shouldUnmute
-                ? t('Matikan suara galeri', 'Mute gallery sound')
-                : t('Nyalakan suara galeri', 'Unmute gallery sound')
-            }
-            aria-label={
-              shouldUnmute
-                ? t('Matikan suara galeri', 'Mute gallery sound')
-                : t('Nyalakan suara galeri', 'Unmute gallery sound')
-            }
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleGlobalSound();
-            }}
+          <div
+            className={`sts-gal-vol-control ${volDragging ? 'is-expanded' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
           >
-            {shouldUnmute ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
-          </button>
+            <div
+              className="sts-gal-vol-slider-wrap"
+              aria-label={t('Atur volume galeri', 'Adjust gallery volume')}
+            >
+              <div
+                ref={volTrackRef}
+                className="sts-gal-vol-track"
+                role="slider"
+                tabIndex={0}
+                aria-label={t('Volume', 'Volume')}
+                aria-orientation="vertical"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(effectiveVolume * 100)}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  draggingVolRef.current = true;
+                  setVolDragging(true);
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  applyVolumeFromClientY(e.clientY);
+                }}
+                onPointerMove={(e) => {
+                  if (!draggingVolRef.current) return;
+                  e.stopPropagation();
+                  applyVolumeFromClientY(e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (!draggingVolRef.current) return;
+                  e.stopPropagation();
+                  draggingVolRef.current = false;
+                  setVolDragging(false);
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                }}
+                onPointerCancel={(e) => {
+                  draggingVolRef.current = false;
+                  setVolDragging(false);
+                  e.currentTarget.releasePointerCapture?.(e.pointerId);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onChangeVolume(clamp01(Math.round((volume + 0.1) * 100) / 100));
+                  } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onChangeVolume(clamp01(Math.round((volume - 0.1) * 100) / 100));
+                  }
+                }}
+              >
+                <div
+                  className="sts-gal-vol-fill"
+                  style={{ height: `${Math.round(effectiveVolume * 100)}%` }}
+                />
+                <div
+                  className="sts-gal-vol-thumb"
+                  style={{ bottom: `${Math.round(effectiveVolume * 100)}%` }}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={`sts-gal-vol-btn ${shouldUnmute ? 'is-sound-on' : ''}`}
+              title={
+                shouldUnmute
+                  ? t('Matikan suara galeri', 'Mute gallery sound')
+                  : t('Nyalakan suara galeri', 'Unmute gallery sound')
+              }
+              aria-label={
+                shouldUnmute
+                  ? t('Matikan suara galeri', 'Mute gallery sound')
+                  : t('Nyalakan suara galeri', 'Unmute gallery sound')
+              }
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleGlobalSound();
+              }}
+            >
+              {shouldUnmute ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
+            </button>
+          </div>
         )}
 
         {/* Live bottom playback progress bar */}
@@ -327,6 +446,7 @@ export function PresetGalleryGrid({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [ambientIds, setAmbientIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [volume, setVolume] = useState<number>(() => loadSavedGalleryVolume());
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
   const [pageHidden, setPageHidden] = useState<boolean>(() =>
     typeof document !== 'undefined' ? document.hidden : false,
@@ -501,28 +621,45 @@ export function PresetGalleryGrid({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Clear browser autoplay mute fallback immediately on the user's first gesture
+  // Proactive unlock on the user's very first gesture anywhere on the page (even before hovering)
   useEffect(() => {
-    if (!autoplayBlocked) return;
     const unlock = () => setAutoplayBlocked(false);
     window.addEventListener('pointerdown', unlock, { capture: true, once: true });
-    window.addEventListener('click', unlock, { capture: true, once: true });
+    window.addEventListener('touchstart', unlock, { capture: true, once: true });
     window.addEventListener('keydown', unlock, { capture: true, once: true });
     return () => {
       window.removeEventListener('pointerdown', unlock, { capture: true });
-      window.removeEventListener('click', unlock, { capture: true });
+      window.removeEventListener('touchstart', unlock, { capture: true });
       window.removeEventListener('keydown', unlock, { capture: true });
     };
-  }, [autoplayBlocked]);
+  }, []);
+
+  const handleChangeVolume = useCallback((nextVol: number) => {
+    const clamped = clamp01(nextVol);
+    setVolume(clamped);
+    saveGalleryVolume(clamped);
+    setAutoplayBlocked(false);
+    setSoundEnabled(clamped > 0);
+  }, []);
 
   const handleToggleGlobalSound = useCallback(() => {
     if (autoplayBlocked) {
       setAutoplayBlocked(false);
       setSoundEnabled(true);
+      if (volume <= 0) {
+        setVolume(0.75);
+        saveGalleryVolume(0.75);
+      }
+    } else if (soundEnabled && volume > 0) {
+      setSoundEnabled(false);
     } else {
-      setSoundEnabled((prev) => !prev);
+      setSoundEnabled(true);
+      if (volume <= 0) {
+        setVolume(0.75);
+        saveGalleryVolume(0.75);
+      }
     }
-  }, [autoplayBlocked]);
+  }, [autoplayBlocked, soundEnabled, volume]);
 
   const handleAutoplayBlocked = useCallback(() => {
     setAutoplayBlocked(true);
@@ -652,12 +789,14 @@ export function PresetGalleryGrid({
                 isHovered={hoveredId === item.id}
                 isAmbient={ambientSet.has(item.id)}
                 soundEnabled={soundEnabled}
+                volume={volume}
                 autoplayBlocked={autoplayBlocked}
                 onHoverEnter={(id) => setHoveredId(id)}
                 onHoverLeave={(id) => {
                   setHoveredId((curr) => (curr === id ? null : curr));
                 }}
                 onToggleGlobalSound={handleToggleGlobalSound}
+                onChangeVolume={handleChangeVolume}
                 onAutoplayBlocked={handleAutoplayBlocked}
                 onRegisterElement={registerCardElement}
                 onOpen={onOpenPreset}

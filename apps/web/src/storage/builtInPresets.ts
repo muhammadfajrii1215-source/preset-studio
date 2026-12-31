@@ -104,6 +104,61 @@ export function findCatalogPresetBySourceUrl(
   return catalogItems.find((b) => normalizeUrlKey(b.sourceUrl) === key);
 }
 
+const LIKED_PRESETS_STORAGE_KEY = 'sts_liked_presets';
+let memoryLikedPresetIds: Set<string> | null = null;
+
+function hasSavedLikedStore(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(LIKED_PRESETS_STORAGE_KEY) !== null;
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  return memoryLikedPresetIds !== null;
+}
+
+/**
+ * Returns the synchronously persisted set of preset IDs liked on this device.
+ */
+export function getSavedLikedPresetIds(): Set<string> {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(LIKED_PRESETS_STORAGE_KEY);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return new Set(parsed.filter((v): v is string => typeof v === 'string'));
+        }
+      }
+    }
+  } catch {
+    // ignore parse/storage errors
+  }
+  return memoryLikedPresetIds ? new Set(memoryLikedPresetIds) : new Set();
+}
+
+/**
+ * Synchronously persists a preset's liked state so UI never reverts due to stale async IndexedDB reads.
+ */
+export function setSavedLikedPresetId(id: string, liked: boolean): Set<string> {
+  const next = getSavedLikedPresetIds();
+  if (liked) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
+  memoryLikedPresetIds = new Set(next);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(LIKED_PRESETS_STORAGE_KEY, JSON.stringify(Array.from(next)));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
 function isLegacyLocalPresetAssetUrl(url?: string): boolean {
   if (!url) return false;
   const trimmed = url.trim();
@@ -122,6 +177,8 @@ export function mergeWithCatalogPresets(
   userItems: GalleryPresetRecord[],
 ): GalleryPresetRecord[] {
   const matchedUserIds = new Set<string>();
+  const savedLiked = getSavedLikedPresetIds();
+  const hasSavedStore = hasSavedLikedStore();
   const catalogUrlKeys = new Set(
     catalogItems.map((c) => normalizeUrlKey(c.sourceUrl)).filter(Boolean),
   );
@@ -142,7 +199,12 @@ export function mergeWithCatalogPresets(
       )
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 
-    if (matches.length === 0) return remote;
+    if (matches.length === 0) {
+      return {
+        ...remote,
+        favorite: hasSavedStore ? savedLiked.has(remote.id) : Boolean(remote.favorite),
+      };
+    }
     for (const m of matches) matchedUserIds.add(m.id);
 
     const latest = matches[0]!;
@@ -163,7 +225,9 @@ export function mergeWithCatalogPresets(
     return {
       ...latest,
       ...remote,
-      favorite: matches.some((m) => m.favorite),
+      favorite: hasSavedStore
+        ? savedLiked.has(remote.id)
+        : savedLiked.has(remote.id) || matches.some((m) => m.favorite),
       lastUsedAt: latestUsedAt,
       createdAt: earliestCreatedAt,
       packageBytes: bestPackageBytes,

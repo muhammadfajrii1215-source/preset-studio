@@ -66,15 +66,14 @@ import { PresetGalleryGrid } from './PresetGalleryGrid.js';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckIcon,
   CloseIcon,
   CropIcon,
   DownloadIcon,
   HelpCircleIcon,
+  LinkIcon,
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
-  SparklesIcon,
   StarIcon,
   UploadIcon,
   VolumeOffIcon,
@@ -93,6 +92,7 @@ import {
   fetchServerCatalog,
   findCatalogPresetBySourceUrl,
   mergeWithCatalogPresets,
+  setSavedLikedPresetId,
   toggleServerPresetLike,
 } from '../storage/builtInPresets.js';
 import '../simple-studio.css';
@@ -328,6 +328,7 @@ export function SimpleTemplateStudio({
   const [catalogLoadingMore, setCatalogLoadingMore] = useState(false);
   const catalogItemsRef = useRef<GalleryPresetRecord[]>([]);
   catalogItemsRef.current = catalogItems;
+  const likeReqSeqRef = useRef<Map<string, number>>(new Map());
 
   const customBannedTerms = useMemo(
     () => parseCustomBannedTerms(customBannedInput),
@@ -1511,34 +1512,28 @@ export function SimpleTemplateStudio({
         </div>
       </header>
 
-      {/* STATE 1: CENTERED HERO LANDING */}
+      {/* STATE 1: CENTERED COMPACT HERO LANDING */}
       {!unpackedPkg ? (
         <main className="sts-landing">
-          <div className="sts-hero-pill">
-            <SparklesIcon size={14} />
-            <span>{t('Gratis · Cepat · Tanpa Watermark', 'Free · Fast · No Watermark')}</span>
-          </div>
-
           <h1 className="sts-hero-title">
-            {t('Pake preset viral dengan ', 'Use viral presets with ')}
+            {t('Pake ', 'Use ')}
             <span className="sts-hero-highlight">
-              {t('fotomu sendiri', 'your own photos')}
+              {t('preset viral', 'viral presets')}
             </span>
+            <br />
+            {t('dengan fotomu sendiri', 'with your own photos')}
           </h1>
 
-          <p className="sts-hero-sub">
-            {t(
-              'Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel langsung link Alight Motion. Video, musik, dan slot foto langsung masuk otomatis.',
-              'Paste a TikTok video link containing a preset, or paste an Alight Motion link directly. Video, music, and photo slots load automatically.',
-            )}
-          </p>
-
-          <div className="sts-landing-card">
-            <textarea
-              className="sts-textarea"
+          <div className="sts-link-bar">
+            <span className="sts-link-bar-icon" aria-hidden="true">
+              <LinkIcon size={16} />
+            </span>
+            <input
+              type="text"
+              className="sts-link-input"
               placeholder={t(
-                'Salin link video TikTok yang di dalamnya ada link presetnya, atau tempel link Alight Motion / Google Drive…',
-                'Paste a TikTok/YouTube video link or an Alight Motion / Google Drive preset link…',
+                'Tempel link TikTok, Alight Motion, atau Drive…',
+                'Paste TikTok, Alight Motion, or Drive link…',
               )}
               value={linkText}
               onChange={(e) => {
@@ -1546,148 +1541,161 @@ export function SimpleTemplateStudio({
                 setManualSelectedUrl(null);
                 setErrorMessage('');
               }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && activeTargetUrl && !loadingProject && !resolvingLink) {
+                  e.preventDefault();
+                  void handleLoadFromLink();
+                }
+              }}
               spellCheck={false}
             />
-
-            {selectableCandidates.length > 0 && (
-              <div className="sts-candidates">
-                <div style={{ fontSize: 13, fontWeight: 800 }}>
-                  Link Terdeteksi &amp; Dibersihkan ({selectableCandidates.length}) — pilih satu:
-                </div>
-                {selectableCandidates.map((cand, idx) => {
-                  const url = cand.normalizedUrl!;
-                  const isSel = activeTargetUrl?.toString() === url;
-                  const isPrimaryShare = cand.kind === 'alight_share' && idx === 0;
-                  const kindText =
-                    cand.kind === 'alight_share'
-                      ? isPrimaryShare
-                        ? 'Preset Lengkap (Video + Musik + Foto)'
-                        : 'Preset Lengkap'
-                      : cand.kind === 'gdrive_file'
-                        ? 'Google Drive'
-                        : 'File Preset';
-                  return (
-                    <button
-                      key={url}
-                      type="button"
-                      className={`sts-candidate-btn ${isSel ? 'is-selected' : ''}`}
-                      onClick={() => {
-                        setManualSelectedUrl(url);
-                        setErrorMessage('');
-                      }}
-                    >
-                      <span className="sts-candidate-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        {isPrimaryShare && <StarIcon size={13} filled />}
-                        <span>
-                          {cand.contextLabel ? `[${cand.contextLabel}] · ` : ''}
-                          {kindText}
-                        </span>
-                      </span>
-                      <span className="sts-candidate-url">{url}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {socialOnlyDetected && socialNote && (
-              <div className={`sts-alert ${activeTargetUrl ? 'sts-alert-info' : 'sts-alert-warn'}`}>
-                {socialNote}
-              </div>
-            )}
-
-            {statusMessage && <div className="sts-alert sts-alert-info">{statusMessage}</div>}
-            {errorMessage && <div className="sts-alert sts-alert-error">{errorMessage}</div>}
-
-            {!webgl2Supported && (
-              <div className="sts-alert sts-alert-error">
-                WebGL 2 tidak aktif di browser ini. Aktifkan Hardware Acceleration atau gunakan Chrome/Edge terbaru untuk preview dan render preset.
-              </div>
-            )}
-
-            {(showProxyPanel || resolveLinkProxyConfig().mode === 'none') && (
-              <div
-                className="sts-alert sts-alert-info"
-                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-              >
-                <div style={{ fontWeight: 800, fontSize: 13 }}>
-                  {t(
-                    'Pengaturan Link Proxy (Opsional untuk hosting statis)',
-                    'Link Proxy Settings (Optional for static hosting)',
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input
-                    type="url"
-                    className="sts-input"
-                    style={{ flex: 1, minWidth: 200 }}
-                    placeholder="https://preset-studio-link-proxy.kamu.workers.dev"
-                    value={proxyUrlInput}
-                    onChange={(e) => setProxyUrlInput(e.target.value)}
-                    spellCheck={false}
-                  />
-                  <button
-                    type="button"
-                    className="sts-btn sts-btn-sm"
-                    onClick={() => {
-                      const saved = setSavedCustomProxyUrl(proxyUrlInput);
-                      setProxyUrlInput(saved);
-                      setProxyRevision((r) => r + 1);
-                      setStatusMessage(
-                        saved
-                          ? `URL Proxy disimpan: ${saved}`
-                          : 'URL Proxy kustom dihapus.',
-                      );
-                    }}
-                  >
-                    {t('Simpan Proxy', 'Save Proxy')}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="sts-landing-actions">
+            <div className="sts-link-bar-actions">
               <button
                 type="button"
-                className="sts-btn sts-btn-primary sts-btn-lg"
-                style={{ flex: 1 }}
+                className="sts-btn sts-btn-primary sts-btn-sm"
                 disabled={!activeTargetUrl || loadingProject || resolvingLink}
                 onClick={() => void handleLoadFromLink()}
               >
                 {loadingProject
                   ? downloadProgress && downloadProgress.total > 0
-                    ? `${t('Mengunduh', 'Downloading')} ${Math.round((downloadProgress.loaded / downloadProgress.total) * 100)}%…`
+                    ? `${Math.round((downloadProgress.loaded / downloadProgress.total) * 100)}%`
                     : downloadProgress && downloadProgress.loaded > 0
-                      ? `${t('Mengunduh', 'Downloading')} ${formatByteSize(downloadProgress.loaded)}…`
-                      : t('Memuat Preset…', 'Loading Preset…')
+                      ? formatByteSize(downloadProgress.loaded)
+                      : t('Memuat…', 'Loading…')
                   : resolvingLink
-                    ? t('Memeriksa Link…', 'Checking Link…')
+                    ? t('Cek…', 'Checking…')
                     : (
                         <>
-                          <span>{t('Muat Preset', 'Load Preset')}</span>
-                          <ArrowRightIcon size={16} />
+                          <span>{t('Muat', 'Load')}</span>
+                          <ArrowRightIcon size={14} />
                         </>
                       )}
               </button>
 
               <button
                 type="button"
-                className="sts-btn sts-btn-lg"
+                className="sts-btn sts-btn-sm"
                 disabled={loadingProject}
+                title={t('Upload file .amproj / .xml', 'Upload .amproj / .xml file')}
+                aria-label={t('Upload file .amproj / .xml', 'Upload .amproj / .xml file')}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <UploadIcon size={16} />
-                <span>{t('Upload File', 'Upload File')}</span>
+                <UploadIcon size={14} />
+                <span>{t('Upload', 'Upload')}</span>
               </button>
             </div>
           </div>
 
-          <div className="sts-feature-pills">
-            <span className="sts-mini-pill">
-              <CheckIcon size={14} />
-              <span>{t('Tanpa Watermark', 'No Watermark')}</span>
-            </span>
+          <div className="sts-link-hint">
+            TikTok · Alight Motion · Google Drive · File .amproj / .xml
           </div>
+
+          {(selectableCandidates.length > 0 ||
+            (socialOnlyDetected && Boolean(socialNote)) ||
+            Boolean(statusMessage) ||
+            Boolean(errorMessage) ||
+            !webgl2Supported ||
+            showProxyPanel ||
+            resolveLinkProxyConfig().mode === 'none') && (
+            <div className="sts-link-extras">
+              {selectableCandidates.length > 0 && (
+                <div className="sts-candidates">
+                  <div style={{ fontSize: 13, fontWeight: 800 }}>
+                    Link Terdeteksi &amp; Dibersihkan ({selectableCandidates.length}) — pilih satu:
+                  </div>
+                  {selectableCandidates.map((cand, idx) => {
+                    const url = cand.normalizedUrl!;
+                    const isSel = activeTargetUrl?.toString() === url;
+                    const isPrimaryShare = cand.kind === 'alight_share' && idx === 0;
+                    const kindText =
+                      cand.kind === 'alight_share'
+                        ? isPrimaryShare
+                          ? 'Preset Lengkap (Video + Musik + Foto)'
+                          : 'Preset Lengkap'
+                        : cand.kind === 'gdrive_file'
+                          ? 'Google Drive'
+                          : 'File Preset';
+                    return (
+                      <button
+                        key={url}
+                        type="button"
+                        className={`sts-candidate-btn ${isSel ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setManualSelectedUrl(url);
+                          setErrorMessage('');
+                        }}
+                      >
+                        <span className="sts-candidate-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          {isPrimaryShare && <StarIcon size={13} filled />}
+                          <span>
+                            {cand.contextLabel ? `[${cand.contextLabel}] · ` : ''}
+                            {kindText}
+                          </span>
+                        </span>
+                        <span className="sts-candidate-url">{url}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {socialOnlyDetected && socialNote && (
+                <div className={`sts-alert ${activeTargetUrl ? 'sts-alert-info' : 'sts-alert-warn'}`}>
+                  {socialNote}
+                </div>
+              )}
+
+              {statusMessage && <div className="sts-alert sts-alert-info">{statusMessage}</div>}
+              {errorMessage && <div className="sts-alert sts-alert-error">{errorMessage}</div>}
+
+              {!webgl2Supported && (
+                <div className="sts-alert sts-alert-error">
+                  WebGL 2 tidak aktif di browser ini. Aktifkan Hardware Acceleration atau gunakan Chrome/Edge terbaru untuk preview dan render preset.
+                </div>
+              )}
+
+              {(showProxyPanel || resolveLinkProxyConfig().mode === 'none') && (
+                <div
+                  className="sts-alert sts-alert-info"
+                  style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: 13 }}>
+                    {t(
+                      'Pengaturan Link Proxy (Opsional untuk hosting statis)',
+                      'Link Proxy Settings (Optional for static hosting)',
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input
+                      type="url"
+                      className="sts-input"
+                      style={{ flex: 1, minWidth: 200 }}
+                      placeholder="https://preset-studio-link-proxy.kamu.workers.dev"
+                      value={proxyUrlInput}
+                      onChange={(e) => setProxyUrlInput(e.target.value)}
+                      spellCheck={false}
+                    />
+                    <button
+                      type="button"
+                      className="sts-btn sts-btn-sm"
+                      onClick={() => {
+                        const saved = setSavedCustomProxyUrl(proxyUrlInput);
+                        setProxyUrlInput(saved);
+                        setProxyRevision((r) => r + 1);
+                        setStatusMessage(
+                          saved
+                            ? `URL Proxy disimpan: ${saved}`
+                            : 'URL Proxy kustom dihapus.',
+                        );
+                      }}
+                    >
+                      {t('Simpan Proxy', 'Save Proxy')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <PresetGalleryGrid
             items={galleryItems}
@@ -1700,6 +1708,7 @@ export function SimpleTemplateStudio({
               if (!target) return;
               const nextLiked = !target.favorite;
               const optimisticCount = Math.max(0, (target.likeCount ?? 0) + (nextLiked ? 1 : -1));
+              setSavedLikedPresetId(id, nextLiked);
               setGalleryItems((prev) =>
                 prev.map((item) =>
                   item.id === id
@@ -1707,22 +1716,26 @@ export function SimpleTemplateStudio({
                     : item,
                 ),
               );
+              const nextSeq = (likeReqSeqRef.current.get(id) ?? 0) + 1;
+              likeReqSeqRef.current.set(id, nextSeq);
+
               if (target.isBuiltIn) {
                 const slug = target.slug || target.id.replace(/^catalog::/, '');
                 catalogItemsRef.current = catalogItemsRef.current.map((c) =>
-                  c.id === id ? { ...c, likeCount: optimisticCount } : c,
+                  c.id === id ? { ...c, favorite: nextLiked, likeCount: optimisticCount } : c,
                 );
                 setCatalogItems(catalogItemsRef.current);
                 void upsertGalleryPreset({
                   ...target,
                   favorite: nextLiked,
                   likeCount: optimisticCount,
-                }).then(() => refreshGallery());
+                });
                 if (slug) {
                   void toggleServerPresetLike(slug, nextLiked).then((res) => {
                     if (!res) return;
+                    if (likeReqSeqRef.current.get(id) !== nextSeq) return;
                     catalogItemsRef.current = catalogItemsRef.current.map((c) =>
-                      c.id === id ? { ...c, likeCount: res.likeCount } : c,
+                      c.id === id ? { ...c, favorite: res.liked, likeCount: res.likeCount } : c,
                     );
                     setCatalogItems(catalogItemsRef.current);
                     setGalleryItems((prev) =>
@@ -1735,7 +1748,7 @@ export function SimpleTemplateStudio({
                   });
                 }
               } else {
-                void toggleGalleryPresetFavorite(id).then(() => refreshGallery());
+                void toggleGalleryPresetFavorite(id);
               }
             }}
             onDeletePreset={(id) => {
