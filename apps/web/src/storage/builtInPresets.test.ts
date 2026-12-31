@@ -7,15 +7,15 @@ import {
 import type { GalleryPresetRecord } from './presetGalleryDb.js';
 
 describe('builtInPresets', () => {
-  it('defines 4 curated real Alight Motion presets with bundled preview assets', () => {
-    expect(BUILT_IN_GALLERY_PRESETS).toHaveLength(4);
+  it('defines 7 curated real Alight Motion presets with bundled pure-render preview assets', () => {
+    expect(BUILT_IN_GALLERY_PRESETS).toHaveLength(7);
     for (const preset of BUILT_IN_GALLERY_PRESETS) {
       expect(preset.isBuiltIn).toBe(true);
       expect(preset.sourceUrl).toMatch(/^https:\/\/alightcreative\.com\/am\/share\/u\/.+\/p\/.+$/);
       expect(preset.previewVideoUrl).toMatch(/presets\/.+\.mp4$/);
       expect(preset.posterDataUrl).toMatch(/presets\/.+\.jpg$/);
       expect(preset.creatorHandle).toMatch(/^@/);
-      expect(preset.photoSlotCount).toBeGreaterThanOrEqual(1);
+      expect(preset.photoSlotCount).toBe(3);
       expect(preset.durationMs).toBeGreaterThan(1000);
     }
   });
@@ -59,7 +59,7 @@ describe('builtInPresets', () => {
     ];
 
     const merged = mergeWithBuiltInPresets(userItems);
-    expect(merged).toHaveLength(5);
+    expect(merged).toHaveLength(8);
 
     const sato = merged.find((p) => p.id === 'builtin::satopreset');
     expect(sato).toBeDefined();

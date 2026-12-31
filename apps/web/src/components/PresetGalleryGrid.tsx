@@ -31,10 +31,12 @@ function formatSecShort(ms: number): string {
 interface GalleryCardProps {
   item: GalleryPresetRecord;
   isActiveVideo: boolean;
-  isUnmuted: boolean;
+  soundEnabled: boolean;
+  autoplayBlocked: boolean;
   onRequestPlay: (id: string) => void;
   onRequestPause: (id: string) => void;
-  onToggleMute: (id: string) => void;
+  onToggleGlobalSound: (id: string) => void;
+  onAutoplayBlocked: () => void;
   onOpen: (item: GalleryPresetRecord) => void;
   onToggleFavorite: (id: string) => void;
   onDelete: (id: string) => void;
@@ -44,10 +46,12 @@ interface GalleryCardProps {
 function GalleryCard({
   item,
   isActiveVideo,
-  isUnmuted,
+  soundEnabled,
+  autoplayBlocked,
   onRequestPlay,
   onRequestPause,
-  onToggleMute,
+  onToggleGlobalSound,
+  onAutoplayBlocked,
   onOpen,
   onToggleFavorite,
   onDelete,
@@ -76,16 +80,21 @@ function GalleryCard({
 
   const videoUrl = blobVideoUrl ?? item.previewVideoUrl ?? null;
 
-  // Singleton PlaybackCoordinator enforcement: only active card plays
+  const effectiveUnmuted = soundEnabled && !autoplayBlocked;
+
+  // Singleton PlaybackCoordinator enforcement: only active card plays, honoring global soundEnabled
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !videoUrl) return;
-    vid.muted = !isUnmuted;
+    vid.muted = !effectiveUnmuted;
     if (isActiveVideo) {
       const p = vid.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
-          // Browser autoplay policy blocked unmuted play -> fallback to muted play
+          // Browser autoplay policy blocked unmuted play before first gesture -> fallback to muted play
+          if (soundEnabled) {
+            onAutoplayBlocked();
+          }
           vid.muted = true;
           void vid.play().catch(() => {});
         });
@@ -93,7 +102,7 @@ function GalleryCard({
     } else {
       vid.pause();
     }
-  }, [isActiveVideo, isUnmuted, videoUrl]);
+  }, [isActiveVideo, effectiveUnmuted, soundEnabled, onAutoplayBlocked, videoUrl]);
 
   // Auto-pause if card scrolls out of viewport (keeps RAM & decoder usage minimal)
   useEffect(() => {
@@ -146,7 +155,7 @@ function GalleryCard({
             preload="metadata"
             playsInline
             loop
-            muted={!isUnmuted}
+            muted={!effectiveUnmuted}
           />
         ) : (
           <>
@@ -212,21 +221,21 @@ function GalleryCard({
               type="button"
               className="sts-gal-icon-btn"
               title={
-                isUnmuted && isActiveVideo
-                  ? t('Matikan suara', 'Mute audio')
-                  : t('Putar dengan suara', 'Unmute audio')
+                effectiveUnmuted
+                  ? t('Matikan suara semua preview', 'Mute all previews')
+                  : t('Nyalakan suara semua preview', 'Unmute all previews')
               }
               aria-label={
-                isUnmuted && isActiveVideo
-                  ? t('Matikan suara', 'Mute audio')
-                  : t('Putar dengan suara', 'Unmute audio')
+                effectiveUnmuted
+                  ? t('Matikan suara semua preview', 'Mute all previews')
+                  : t('Nyalakan suara semua preview', 'Unmute all previews')
               }
               onClick={(e) => {
                 e.stopPropagation();
-                onToggleMute(item.id);
+                onToggleGlobalSound(item.id);
               }}
             >
-              {isActiveVideo && isUnmuted ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
+              {effectiveUnmuted ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
             </button>
           ) : (
             <span className="sts-gal-pill" style={{ opacity: 0.9 }}>
@@ -318,8 +327,22 @@ export function PresetGalleryGrid({
   const [onlyFavorites, setOnlyFavorites] = useState(false);
 
   // Singleton PlaybackCoordinator state: max 1 playing video at any time
+  // Global sound preference: ON by default for all cards on hover
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
-  const [unmutedVideoId, setUnmutedVideoId] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
+
+  // Clear browser autoplay mute fallback immediately on the user's first gesture
+  useEffect(() => {
+    if (!autoplayBlocked) return;
+    const unlock = () => setAutoplayBlocked(false);
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [autoplayBlocked]);
 
   const filtered = useMemo(
     () =>
@@ -435,19 +458,22 @@ export function PresetGalleryGrid({
               key={item.id}
               item={item}
               isActiveVideo={activeVideoId === item.id}
-              isUnmuted={unmutedVideoId === item.id}
+              soundEnabled={soundEnabled}
+              autoplayBlocked={autoplayBlocked}
               onRequestPlay={(id) => setActiveVideoId(id)}
               onRequestPause={(id) => {
                 setActiveVideoId((curr) => (curr === id ? null : curr));
               }}
-              onToggleMute={(id) => {
-                if (activeVideoId === id && unmutedVideoId === id) {
-                  setUnmutedVideoId(null);
+              onToggleGlobalSound={(id) => {
+                setActiveVideoId(id);
+                if (autoplayBlocked) {
+                  setAutoplayBlocked(false);
+                  setSoundEnabled(true);
                 } else {
-                  setActiveVideoId(id);
-                  setUnmutedVideoId(id);
+                  setSoundEnabled((prev) => !prev);
                 }
               }}
+              onAutoplayBlocked={() => setAutoplayBlocked(true)}
               onOpen={onOpenPreset}
               onToggleFavorite={onToggleFavorite}
               onDelete={onDeletePreset}

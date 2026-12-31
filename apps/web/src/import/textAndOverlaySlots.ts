@@ -1,4 +1,9 @@
 import type { AmLayer, AmProject } from '@web-motion/am-core';
+import {
+  collectProjectUriUsage,
+  isPersistentWatermarkOverlayStats,
+  type LinkedMediaLike,
+} from './photoSlots.js';
 
 export type DetectedSlotCategory = 'instruction' | 'watermark' | 'overlay_watermark' | 'design';
 
@@ -7,7 +12,7 @@ export interface DetectedTextOrOverlaySlot {
   pathKey: string;
   /** Chain of layer IDs from root scene down to the target layer */
   layerIdPath: string[];
-  /** 'text' for <text> layers, 'overlay' for suspicious image/shape watermark/instruction overlays */
+  /** 'text' for <text> layers, 'overlay' for suspicious static watermark/instruction overlays */
   kind: 'text' | 'overlay';
   category: DetectedSlotCategory;
   /** Layer label from AM XML */
@@ -29,6 +34,20 @@ export interface DetectedTextOrOverlaySlot {
   nestedInLabel?: string;
 }
 
+export interface GroupedTextOrOverlaySlot {
+  groupKey: string;
+  pathKeys: string[];
+  layerCount: number;
+  kind: 'text' | 'overlay';
+  category: DetectedSlotCategory;
+  label: string;
+  textContent: string;
+  /** True only when EVERY layer in the group is hidden */
+  hidden: boolean;
+  matchedReasons: string[];
+  nestedInLabel?: string;
+}
+
 export interface TextOverlayDetectionSummary {
   /** All flagged instruction + watermark + overlay_watermark items */
   flaggedSlots: DetectedTextOrOverlaySlot[];
@@ -36,6 +55,19 @@ export interface TextOverlayDetectionSummary {
   designTextSlots: DetectedTextOrOverlaySlot[];
   /** Combined sorted list (flagged first, then design text) */
   allSlots: DetectedTextOrOverlaySlot[];
+  /** Deduplicated grouped flagged slots (collapses duplicate layers into 1 card) */
+  flaggedGroups: GroupedTextOrOverlaySlot[];
+  /** Deduplicated grouped design text slots */
+  designTextGroups: GroupedTextOrOverlaySlot[];
+  /** Combined grouped list (flagged groups first, then design groups) */
+  allGroups: GroupedTextOrOverlaySlot[];
+}
+
+export interface TextOverlayDetectionOptions {
+  /** Image URIs already classified as user-replaceable photo slots (never flagged as WM overlays) */
+  photoSlotUris?: ReadonlySet<string>;
+  /** Optional linked media blobs for more accurate watermark overlay size heuristics */
+  linkedMedia?: ReadonlyArray<LinkedMediaLike>;
 }
 
 interface PatternRule {
@@ -44,20 +76,17 @@ interface PatternRule {
 }
 
 /**
- * Extended list of placeholder / instruction text patterns commonly left by
- * Alight Motion preset creators (English, Indonesian, Malay, TikTok slang).
+ * Placeholder / instruction text patterns commonly left by Alight Motion preset creators.
  */
 export const INSTRUCTION_TEXT_RULES: PatternRule[] = [
-  // Direct "your/ur photo/picture/video/text"
   {
     label: 'ur/your picture',
-    regex: /\b(?:ur|your|yr|u'?r)\s+(?:pic|pict|picture|photo|foto|img|image|gambar|vid|video|clip|media|bg|background|face|edit|edits|ava|avatar|pfp)\b/i,
+    regex: /\b(?:ur|your|yr|u'?r)\s*(?:pic|pict|picture|photo|foto|img|image|gambar|vid|video|clip|media|bg|background|face|edit|edits|ava|avatar|pfp)\b/i,
   },
   {
     label: 'ur/your text/name',
-    regex: /\b(?:ur|your|yr)\s+(?:text|teks|name|nama|title|judul|wm|watermark|logo|username|user|handle|caption|lyrics?|lirik)\b/i,
+    regex: /\b(?:ur|your|yr)\s*(?:text|teks|name|nama|title|judul|wm|watermark|logo|username|user|handle|caption|lyrics?|lirik)\b/i,
   },
-  // Action verbs in English
   {
     label: 'insert/put/add/replace photo',
     regex: /\b(?:insert|put|place|add|replace|change|swap|drop|upload|paste|select|choose|use)\s+(?:ur|your|a|the|new)?\s*(?:pic|pict|picture|photo|foto|img|image|gambar|vid|video|clip|media|text|teks|name|nama|here|me|this)\b/i,
@@ -70,7 +99,6 @@ export const INSTRUCTION_TEXT_RULES: PatternRule[] = [
     label: 'photo/text here',
     regex: /\b(?:pic|pict|picture|photo|foto|img|image|gambar|vid|video|clip|media|text|teks|name|nama|title|judul|subtitle|caption|lyrics?|lirik)\s+(?:here|disini|di\s+sini)\b/i,
   },
-  // Indonesian / Malay creator instructions
   {
     label: 'foto/gambar/teks kamu',
     regex: /\b(?:foto|photo|gambar|video|vid|klip|teks|text|nama|judul|wm)\s*(?:kamu|mu|lu|lo|loe|anda|kalian|sendiri)\b/i,
@@ -83,26 +111,22 @@ export const INSTRUCTION_TEXT_RULES: PatternRule[] = [
     label: 'slot/tempat/ukuran foto',
     regex: /\b(?:slot|tempat|bagian|ukuran|rasio|size|ratio|khusus|untuk|buat)\s+(?:foto|photo|pic|pict|picture|gambar|video|media)\b/i,
   },
-  // Delete / hide instructions
   {
     label: 'delete/hapus layer',
     regex: /\b(?:delete|remove|hide|turn\s+off|disable|hapus|hilangkan|buang|matikan|sembunyikan)\s+(?:this|me|layer|text|teks|ini|kalau|jika|klo|kl|setelah|udah|sudah)\b/i,
   },
   {
     label: 'jangan lupa / CTA',
-    regex: /\b(?:jangan\s+lupa|jgn\s+lupa|don'?t\s+forget|subscribe|follow\s+me|follow\s+for|like\s*(?:&|and|dan)?\s*(?:share|komen|comment|sub)|tag\s+(?:me|aku|gua|gw)|repost|no\s+reupload|dilarang\s+reupload|no\s+colong|jangan\s+colong|jgn\s+colong|jangan\s+hapus\s+wm|jgn\s+hapus\s+wm)\b/i,
+    regex: /\b(?:jangan\s+lupa|jgn\s+lupa|don'?t\s+forget|subscribe|follow\s+me|follow\s+for|like\s*(?:&|and|dan)?\s*(?:share|komen|comment|sub)|tag\s+(?:me|aku|gua|gw)|repost|no\s+reupload|dilarang\s+reupload|no\s+colong|jangan\s+colong|jgn\s+colong|jangan\s+hapus\s+wm|jgn\s+hapus\s+wm|salin\s+tautan)\b/i,
   },
-  // Explicit placeholder words
   {
     label: 'placeholder/sample',
     regex: /\b(?:placeholder|sample\s+(?:photo|pic|image|text|video)|dummy\s*(?:photo|pic|text)?|example\s+(?:photo|pic|text)|contoh\s+(?:foto|gambar|teks)|preview\s+only|template\s+only)\b/i,
   },
-  // Aspect ratio stamps (e.g. "9:16", "1:1", "4:5", "16:9")
   {
     label: 'rasio aspek (9:16 / 1:1)',
     regex: /(?:^|[\s([\-|])(?:9\s*[:x×/]\s*16|1\s*[:x×/]\s*1|16\s*[:x×/]\s*9|4\s*[:x×/]\s*5|3\s*[:x×/]\s*4|4\s*[:x×/]\s*3|2\s*[:x×/]\s*3|21\s*[:x×/]\s*9)(?:$|[\s)\]\-|,.:])/i,
   },
-  // Numbered slot markers (e.g. "foto 1", "pic 2", "photo #3", "slot 1")
   {
     label: 'label slot bernomor',
     regex: /\b(?:foto|photo|pic|pict|picture|img|image|gambar|slot|clip|video|vid|slide)\s*#?\s*\d{1,3}\b/i,
@@ -110,7 +134,7 @@ export const INSTRUCTION_TEXT_RULES: PatternRule[] = [
 ];
 
 /**
- * Extended list of creator watermark / credit / social handle patterns.
+ * Creator watermark / credit / social handle patterns.
  */
 export const WATERMARK_TEXT_RULES: PatternRule[] = [
   {
@@ -131,7 +155,7 @@ export const WATERMARK_TEXT_RULES: PatternRule[] = [
   },
   {
     label: 'platform sosmed',
-    regex: /\b(?:tiktok|tik\s*tok|instagram|insta|youtube|youtu\.be|alight\s*motion|capcut|xml\s*preset|am\s*preset|preset\s*am|linktr\.ee|bio\s*link|link\s*(?:di|in)\s*bio)\b/i,
+    regex: /\b(?:tiktok|tik\s*tok|instagram|insta|youtube|youtu\.be|alight\s*motion|capcut|xml\s*preset|am\s*preset|preset\s*am|linktr\.ee|bio\s*link|link\s*(?:di|in)\s*bio|cek\s+bio)\b/i,
   },
   {
     label: 'copyright / all rights',
@@ -140,27 +164,22 @@ export const WATERMARK_TEXT_RULES: PatternRule[] = [
 ];
 
 /**
- * Label/filename patterns for non-text overlay layers (e.g. transparent PNG watermarks
- * or baked-in instruction overlays).
+ * Strict label patterns for persistent static image watermark overlays ONLY.
+ * Beat-cut photo slots named e.g. "WM FENXDZ [8139815].png" are NEVER matched here.
  */
 export const OVERLAY_WATERMARK_LABEL_RULES: PatternRule[] = [
   {
-    label: 'label watermark/wm',
-    regex: /\b(?:wm|watermark|water\s*mark|tanda\s*air|credit|credits|logo\s*wm|creator|kreator)\b/i,
+    label: 'overlay watermark statis',
+    regex: /\b(?:ini\s+wm|watermark|water\s*mark|tanda\s*air|logo\s*wm)\b/i,
   },
   {
-    label: 'label instruksi/placeholder',
-    regex: /\b(?:ur\s*pic|your\s*pic|ur\s*photo|your\s*photo|placeholder|instruksi|instruction|guide|panduan|hapus|delete\s*me|remove\s*me|ganti\s*foto|teks\s*wm)\b/i,
-  },
-  {
-    label: 'label handle @',
-    regex: /(?:^|\s)@[a-z0-9._]{2,32}\b/i,
+    label: 'overlay instruksi/placeholder',
+    regex: /\b(?:ur\s*pic|your\s*pic|ur\s*photo|your\s*photo|placeholder|instruksi|instruction|guide|panduan|delete\s*me|remove\s*me|ganti\s*foto|teks\s*wm)\b/i,
   },
 ];
 
-/**
- * Parse a comma- or newline-separated list of user-supplied banned words/phrases.
- */
+const EXPLICIT_LABEL_RULE_RE = /\b(?:ini\s+wm|watermark|water\s*mark|tanda\s*air|ur\s*pic|your\s*pic|placeholder|instruksi|instruction)\b/i;
+
 export function parseCustomBannedTerms(raw: string): string[] {
   return raw
     .split(/[\n,;]+/)
@@ -191,19 +210,69 @@ function matchCustomTerms(text: string, customTerms: string[]): string[] {
 }
 
 function isMediaOverlayCandidate(layer: AmLayer): boolean {
-  if (layer.tag === 'text' || layer.tag === 'audio' || layer.tag === 'camera' || layer.tag === 'nullobj' || layer.tag === 'embedScene') {
+  if (
+    layer.tag === 'text' ||
+    layer.tag === 'audio' ||
+    layer.tag === 'camera' ||
+    layer.tag === 'nullobj' ||
+    layer.tag === 'embedScene'
+  ) {
     return false;
   }
   const hasImage = Boolean(layer.fillImage || (layer.tag === 'image' && layer.src));
   return hasImage || layer.tag === 'drawing';
 }
 
+function groupSlots(slots: DetectedTextOrOverlaySlot[]): GroupedTextOrOverlaySlot[] {
+  const map = new Map<string, GroupedTextOrOverlaySlot>();
+  for (const slot of slots) {
+    const key =
+      slot.kind === 'text'
+        ? `text::${slot.category}::${slot.textContent.trim().toLowerCase() || slot.label.trim().toLowerCase()}`
+        : `overlay::${slot.category}::${slot.label.trim().toLowerCase()}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.pathKeys.push(slot.pathKey);
+      existing.layerCount += 1;
+      existing.hidden = existing.hidden && slot.hidden;
+      for (const r of slot.matchedReasons) {
+        if (!existing.matchedReasons.includes(r)) existing.matchedReasons.push(r);
+      }
+    } else {
+      map.set(key, {
+        groupKey: key,
+        pathKeys: [slot.pathKey],
+        layerCount: 1,
+        kind: slot.kind,
+        category: slot.category,
+        label: slot.label,
+        textContent: slot.textContent,
+        hidden: slot.hidden,
+        matchedReasons: [...slot.matchedReasons],
+        nestedInLabel: slot.nestedInLabel,
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
 export function detectTextAndOverlaySlots(
   project: AmProject,
   customBannedTerms: string[] = [],
+  options: TextOverlayDetectionOptions = {},
 ): TextOverlayDetectionSummary {
   const flaggedSlots: DetectedTextOrOverlaySlot[] = [];
   const designTextSlots: DetectedTextOrOverlaySlot[] = [];
+
+  const { usageMap } = collectProjectUriUsage(project);
+  const totalTimeMs = Math.max(1, project.scene.totalTime || 0);
+  const blobSizeByUri = new Map<string, number>();
+  if (options.linkedMedia) {
+    for (const m of options.linkedMedia) {
+      blobSizeByUri.set(m.uri, m.blob.size);
+    }
+  }
+  const photoSlotUris = options.photoSlotUris;
 
   const visitLayers = (
     layers: AmLayer[],
@@ -217,11 +286,22 @@ export function detectTextAndOverlaySlots(
       if (layer.tag === 'text' && layer.text) {
         const content = (layer.text.content ?? '').trim();
         const label = (layer.label ?? '').trim();
-        const combined = `${label}\n${content}`.trim();
 
-        const instrMatches = matchRules(combined, INSTRUCTION_TEXT_RULES);
-        const wmMatches = matchRules(combined, WATERMARK_TEXT_RULES);
-        const customMatches = matchCustomTerms(combined, customBannedTerms);
+        // Match primarily against visible content so song lyrics aren't falsely flagged by layer labels.
+        const instrMatches = matchRules(content, INSTRUCTION_TEXT_RULES);
+        const wmMatches = matchRules(content, WATERMARK_TEXT_RULES);
+        const customMatches = matchCustomTerms(`${content}\n${label}`, customBannedTerms);
+
+        // Check label only for explicit watermark/instruction markers if content is short/ambiguous
+        const wordCount = content.split(/\s+/).filter(Boolean).length;
+        if (label && instrMatches.length === 0 && wmMatches.length === 0 && wordCount <= 3) {
+          if (EXPLICIT_LABEL_RULE_RE.test(label)) {
+            const labelInstr = matchRules(label, INSTRUCTION_TEXT_RULES);
+            const labelWm = matchRules(label, WATERMARK_TEXT_RULES);
+            instrMatches.push(...labelInstr);
+            wmMatches.push(...labelWm);
+          }
+        }
 
         let category: DetectedSlotCategory = 'design';
         let matchedReasons: string[] = [];
@@ -256,28 +336,41 @@ export function detectTextAndOverlaySlots(
           flaggedSlots.push(slot);
         }
       } else if (isMediaOverlayCandidate(layer)) {
-        const label = (layer.label ?? '').trim();
-        const srcName = (layer.fillImage ?? layer.src ?? '').trim();
-        const combined = `${label} ${srcName}`.trim();
-        const overlayMatches = matchRules(combined, OVERLAY_WATERMARK_LABEL_RULES);
-        const customMatches = matchCustomTerms(combined, customBannedTerms);
+        const uri = (layer.fillImage ?? layer.src ?? '').trim();
+        // NEVER flag any image URI already designated as a user-replaceable photo slot!
+        if (uri && photoSlotUris?.has(uri)) {
+          // skip
+        } else {
+          const label = (layer.label ?? '').trim();
+          const stats = uri ? usageMap.get(uri) : undefined;
+          const blobSize = uri ? blobSizeByUri.get(uri) : undefined;
+          const isPersistentWm = stats
+            ? isPersistentWatermarkOverlayStats(stats, totalTimeMs, blobSize)
+            : false;
+          const labelMatches = label ? matchRules(label, OVERLAY_WATERMARK_LABEL_RULES) : [];
+          const customMatches = label ? matchCustomTerms(label, customBannedTerms) : [];
 
-        if (overlayMatches.length > 0 || customMatches.length > 0) {
-          flaggedSlots.push({
-            pathKey,
-            layerIdPath,
-            kind: 'overlay',
-            category: 'overlay_watermark',
-            label: label || srcName || `Overlay #${layer.id}`,
-            textContent: '',
-            originalTextContent: '',
-            hidden: Boolean(layer.hidden),
-            originalHidden: Boolean(layer.hidden),
-            startTimeMs: layer.startTime,
-            endTimeMs: layer.endTime,
-            matchedReasons: Array.from(new Set([...customMatches, ...overlayMatches])),
-            nestedInLabel,
-          });
+          if (isPersistentWm || (customMatches.length > 0 && (!stats || stats.count <= 2))) {
+            const reasons =
+              labelMatches.length > 0 || customMatches.length > 0
+                ? [...customMatches, ...labelMatches]
+                : ['overlay watermark statis'];
+            flaggedSlots.push({
+              pathKey,
+              layerIdPath,
+              kind: 'overlay',
+              category: 'overlay_watermark',
+              label: label || uri || `Overlay #${layer.id}`,
+              textContent: '',
+              originalTextContent: '',
+              hidden: Boolean(layer.hidden),
+              originalHidden: Boolean(layer.hidden),
+              startTimeMs: layer.startTime,
+              endTimeMs: layer.endTime,
+              matchedReasons: Array.from(new Set(reasons)),
+              nestedInLabel,
+            });
+          }
         }
       }
 
@@ -293,7 +386,6 @@ export function detectTextAndOverlaySlots(
 
   visitLayers(project.layers, []);
 
-  // Sort flagged: instruction first, then watermark, then overlay_watermark, then by startTime
   const order: Record<DetectedSlotCategory, number> = {
     instruction: 0,
     watermark: 1,
@@ -305,10 +397,16 @@ export function detectTextAndOverlaySlots(
   );
   designTextSlots.sort((a, b) => a.startTimeMs - b.startTimeMs);
 
+  const flaggedGroups = groupSlots(flaggedSlots);
+  const designTextGroups = groupSlots(designTextSlots);
+
   return {
     flaggedSlots,
     designTextSlots,
     allSlots: [...flaggedSlots, ...designTextSlots],
+    flaggedGroups,
+    designTextGroups,
+    allGroups: [...flaggedGroups, ...designTextGroups],
   };
 }
 

@@ -37,13 +37,14 @@ import {
 } from '../import/smartLinkResolver.js';
 import {
   detectProjectMediaSlots,
+  projectHasBundledAudio,
   type ProjectMediaSlotsSummary,
 } from '../import/photoSlots.js';
 import {
   applyLayerPatchesToProject,
   detectTextAndOverlaySlots,
   parseCustomBannedTerms,
-  type DetectedTextOrOverlaySlot,
+  type GroupedTextOrOverlaySlot,
   type LayerPatch,
 } from '../import/textAndOverlaySlots.js';
 import {
@@ -321,12 +322,27 @@ export function SimpleTemplateStudio({
     [customBannedInput],
   );
 
+  const photoSlotUris = useMemo(
+    () => new Set(slotsSummary.photoSlots.map((s) => s.uri)),
+    [slotsSummary.photoSlots],
+  );
+
   const textOverlaySummary = useMemo(
     () =>
       project
-        ? detectTextAndOverlaySlots(project, customBannedTerms)
-        : { flaggedSlots: [], designTextSlots: [], allSlots: [] },
-    [project, customBannedTerms],
+        ? detectTextAndOverlaySlots(project, customBannedTerms, {
+            photoSlotUris,
+            linkedMedia: Array.from(originalBlobsRef.current.values()),
+          })
+        : {
+            flaggedSlots: [],
+            designTextSlots: [],
+            allSlots: [],
+            flaggedGroups: [],
+            designTextGroups: [],
+            allGroups: [],
+          },
+    [project, customBannedTerms, photoSlotUris],
   );
 
   const extractedCandidates = useMemo(
@@ -616,7 +632,7 @@ export function SimpleTemplateStudio({
       }
 
       const parsed = parseProject(targetScene.xml);
-      const summary = detectProjectMediaSlots(parsed);
+      const summary = detectProjectMediaSlots(parsed, targetScene.linkedMedia);
 
       renderer.setProject(parsed);
       const previewDims = applyPreviewDimsToRenderer(renderer, parsed, quality);
@@ -656,8 +672,8 @@ export function SimpleTemplateStudio({
         }
       }
 
-      const detectedTexts = detectTextAndOverlaySlots(parsed, customBannedTerms);
-      setShowTextPanel(detectedTexts.flaggedSlots.length > 0);
+      // Never auto-open Text & Watermark panel — keep Photo Slots front and center
+      setShowTextPanel(false);
 
       setUnpackedPkg(pkg);
       setActiveSceneIdx(sceneIdx);
@@ -677,43 +693,46 @@ export function SimpleTemplateStudio({
       renderer.renderFrame(initialMs, { width: previewDims.width, height: previewDims.height });
 
       // Auto-save preset + tiny poster + offline package cache to IndexedDB gallery
-      try {
-        const aspectLabel = formatAspectRatioLabel(
-          (parsed.scene.width || 1080) / Math.max(1, parsed.scene.height || 1920),
-        );
-        const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
-        const matchedBuiltIn = findBuiltInPresetBySourceUrl(srcMeta.sourceUrl);
-        const galleryId =
-          matchedBuiltIn?.id ??
-          buildGalleryPresetId({
-            sourceUrl: srcMeta.sourceUrl,
-            sourceName: srcMeta.sourceName,
-            title: targetScene.title || parsed.scene.title || pkg.sourceName,
-            aspectLabel,
+      // Privacy & quality rule: only save presets with bundled audio (never user renders or silent presets)
+      if (projectHasBundledAudio(summary, nextLinked)) {
+        try {
+          const aspectLabel = formatAspectRatioLabel(
+            (parsed.scene.width || 1080) / Math.max(1, parsed.scene.height || 1920),
+          );
+          const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
+          const matchedBuiltIn = findBuiltInPresetBySourceUrl(srcMeta.sourceUrl);
+          const galleryId =
+            matchedBuiltIn?.id ??
+            buildGalleryPresetId({
+              sourceUrl: srcMeta.sourceUrl,
+              sourceName: srcMeta.sourceName,
+              title: targetScene.title || parsed.scene.title || pkg.sourceName,
+              aspectLabel,
+            });
+          activeGalleryIdRef.current = galleryId;
+          const posterDataUrl =
+            matchedBuiltIn?.posterDataUrl ?? canvasRef.current?.toDataURL('image/jpeg', 0.72);
+          await upsertGalleryPreset({
+            id: galleryId,
+            title: matchedBuiltIn?.title ?? (targetScene.title || parsed.scene.title || pkg.sourceName),
+            sourceUrl: matchedBuiltIn?.sourceUrl ?? srcMeta.sourceUrl,
+            sourceName: matchedBuiltIn?.sourceName ?? srcMeta.sourceName,
+            aspectLabel: matchedBuiltIn?.aspectLabel ?? aspectLabel,
+            photoSlotCount: matchedBuiltIn?.photoSlotCount ?? summary.photoSlots.length,
+            durationMs: matchedBuiltIn?.durationMs ?? (parsed.scene.totalTime || 0),
+            sceneCount: matchedBuiltIn?.sceneCount ?? pkg.scenes.length,
+            lastUsedAt: Date.now(),
+            posterDataUrl,
+            previewVideoUrl: matchedBuiltIn?.previewVideoUrl,
+            creatorHandle: matchedBuiltIn?.creatorHandle,
+            tiktokUrl: matchedBuiltIn?.tiktokUrl,
+            isBuiltIn: matchedBuiltIn?.isBuiltIn,
+            packageBytes: srcMeta.rawBytes,
           });
-        activeGalleryIdRef.current = galleryId;
-        const posterDataUrl =
-          matchedBuiltIn?.posterDataUrl ?? canvasRef.current?.toDataURL('image/jpeg', 0.72);
-        await upsertGalleryPreset({
-          id: galleryId,
-          title: matchedBuiltIn?.title ?? (targetScene.title || parsed.scene.title || pkg.sourceName),
-          sourceUrl: matchedBuiltIn?.sourceUrl ?? srcMeta.sourceUrl,
-          sourceName: matchedBuiltIn?.sourceName ?? srcMeta.sourceName,
-          aspectLabel: matchedBuiltIn?.aspectLabel ?? aspectLabel,
-          photoSlotCount: matchedBuiltIn?.photoSlotCount ?? summary.photoSlots.length,
-          durationMs: matchedBuiltIn?.durationMs ?? (parsed.scene.totalTime || 0),
-          sceneCount: matchedBuiltIn?.sceneCount ?? pkg.scenes.length,
-          lastUsedAt: Date.now(),
-          posterDataUrl,
-          previewVideoUrl: matchedBuiltIn?.previewVideoUrl,
-          creatorHandle: matchedBuiltIn?.creatorHandle,
-          tiktokUrl: matchedBuiltIn?.tiktokUrl,
-          isBuiltIn: matchedBuiltIn?.isBuiltIn,
-          packageBytes: srcMeta.rawBytes,
-        });
-        void refreshGallery();
-      } catch {
-        // Non-fatal: gallery storage failure never blocks studio
+          void refreshGallery();
+        } catch {
+          // Non-fatal: gallery storage failure never blocks studio
+        }
       }
     },
     [
@@ -1707,165 +1726,23 @@ export function SimpleTemplateStudio({
             </div>
           </section>
 
-          {/* Right Column: Foto Slots + Video/Musik + Integrated Render MP4 below */}
+          {/* Right Column: Photo Slots FIRST -> Video/Musik -> Text & Watermark (collapsed below) -> Render MP4 */}
           <section className="sts-card">
             <div className="sts-card-header">
               <div className="sts-card-title">
                 {t('Slot Foto', 'Photo Slots')} ({slotsSummary.photoSlots.length})
               </div>
-              <button
-                type="button"
-                className={`sts-btn sts-btn-sm ${
-                  showTextPanel
-                    ? 'sts-btn-dark'
-                    : textOverlaySummary.flaggedSlots.length > 0
-                      ? 'sts-btn-mint'
-                      : ''
-                }`}
-                onClick={() => setShowTextPanel((v) => !v)}
-              >
-                {showTextPanel
-                  ? t('Tutup Teks & WM', 'Close Text & WM')
-                  : `${t('Teks & WM', 'Text & WM')} (${textOverlaySummary.flaggedSlots.length})`}
-              </button>
             </div>
 
             {errorMessage && <div className="sts-alert sts-alert-error">{errorMessage}</div>}
 
-            {/* Optional Text & Watermark Detector Drawer */}
-            {showTextPanel && (
-              <div className="sts-banned-bar">
-                <div className="sts-row" style={{ justifyContent: 'space-between' }}>
-                  <span className="sts-banned-label">
-                    {t('Deteksi Teks Terlarang & Watermark', 'Text & Watermark Detector')} ({textOverlaySummary.flaggedSlots.length})
-                  </span>
-                  {textOverlaySummary.flaggedSlots.length > 0 && (
-                    <div className="sts-row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className="sts-btn sts-btn-dark sts-btn-sm"
-                        onClick={handleHideAllFlagged}
-                      >
-                        {t('Sembunyikan Semua', 'Hide All')}
-                      </button>
-                      <button
-                        type="button"
-                        className="sts-btn sts-btn-sm"
-                        onClick={handleShowAllDetected}
-                      >
-                        {t('Tampilkan', 'Show All')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <input
-                  type="text"
-                  className="sts-input"
-                  placeholder={t(
-                    'Kata terlarang tambahan (pisah koma — mis. kannxue, diksz)',
-                    'Extra banned words (comma-separated — e.g. kannxue, diksz)',
-                  )}
-                  value={customBannedInput}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setCustomBannedInput(v);
-                    try {
-                      window.localStorage.setItem('sts_custom_banned_terms', v);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                />
-
-                <label className="sts-checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={autoHideInstructions}
-                    onChange={(e) => setAutoHideInstructions(e.target.checked)}
-                  />
-                  <span>
-                    {t(
-                      'Otomatis sembunyikan teks instruksi saat foto diganti',
-                      'Auto-hide instruction text when photos are replaced',
-                    )}
-                  </span>
-                </label>
-
-                {textOverlaySummary.allSlots.length === 0 ? (
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563' }}>
-                    {t(
-                      'Tidak ada layer teks terpisah di preset ini. Jika ada tulisan contoh di gambar bawaan, tulisan itu akan hilang otomatis begitu kamu ganti fotonya.',
-                      'No separate text layers in this preset. Any sample text baked into default images will disappear automatically once you replace the photos.',
-                    )}
-                  </div>
-                ) : (
-                  <div className="sts-text-list">
-                    {textOverlaySummary.allSlots.map((slot: DetectedTextOrOverlaySlot) => {
-                      const badgeLabel =
-                        slot.category === 'instruction'
-                          ? t('Instruksi', 'Instruction')
-                          : slot.category === 'watermark'
-                            ? 'Watermark'
-                            : slot.category === 'overlay_watermark'
-                              ? 'Overlay WM'
-                              : t('Teks Desain', 'Design Text');
-                      return (
-                        <div
-                          key={slot.pathKey}
-                          className={`sts-text-item ${slot.hidden ? 'is-hidden' : ''}`}
-                        >
-                          <div className="sts-text-item-top">
-                            <div className="sts-text-item-meta">
-                              <span className={`sts-cat-badge sts-cat-${slot.category}`}>
-                                {badgeLabel}
-                              </span>
-                              <span className="sts-text-layer-name" title={slot.label}>
-                                {slot.label}
-                                {slot.nestedInLabel ? ` · ${t('di', 'in')} ${slot.nestedInLabel}` : ''}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              className={`sts-btn sts-btn-sm ${slot.hidden ? 'sts-btn-primary' : ''}`}
-                              onClick={() =>
-                                void applyPatches({ [slot.pathKey]: { hidden: !slot.hidden } })
-                              }
-                            >
-                              {slot.hidden ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}
-                            </button>
-                          </div>
-                          {slot.matchedReasons.length > 0 && (
-                            <div className="sts-text-reasons">
-                              {t('Cocok', 'Matched')}: {slot.matchedReasons.join(' · ')}
-                            </div>
-                          )}
-                          {slot.kind === 'text' && (
-                            <input
-                              type="text"
-                              className="sts-input"
-                              value={slot.textContent}
-                              disabled={slot.hidden}
-                              placeholder={t('Kosongkan atau ubah teks…', 'Clear or edit text…')}
-                              onChange={(e) =>
-                                void applyPatches({
-                                  [slot.pathKey]: { textContent: e.target.value },
-                                })
-                              }
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Photo Slots Grid */}
+            {/* Photo Slots Grid (Always Top & Clean) */}
             {slotsSummary.photoSlots.length === 0 ? (
               <div className="sts-alert sts-alert-info">
-                Preset ini tidak memiliki slot foto yang perlu diganti.
+                {t(
+                  'Preset ini tidak memiliki slot foto yang perlu diganti.',
+                  'This preset has no replaceable photo slots.',
+                )}
               </div>
             ) : (
               <div className="sts-slots-grid">
@@ -1882,7 +1759,7 @@ export function SimpleTemplateStudio({
                         {thumb ? (
                           <img src={thumb} alt={slot.label} className="sts-slot-thumb" />
                         ) : (
-                          <div className="sts-slot-placeholder">Belum ada foto</div>
+                          <div className="sts-slot-placeholder">{t('Belum ada foto', 'No photo')}</div>
                         )}
                         <span className="sts-slot-badge">{slot.label}</span>
                         {isCustom && (
@@ -1932,8 +1809,8 @@ export function SimpleTemplateStudio({
                             <button
                               type="button"
                               className="sts-btn sts-btn-sm"
-                              title="Kembalikan ke foto bawaan"
-                              aria-label="Kembalikan ke foto bawaan"
+                              title={t('Kembalikan ke foto bawaan', 'Restore original photo')}
+                              aria-label={t('Kembalikan ke foto bawaan', 'Restore original photo')}
                               onClick={() => void handleResetPhotoSlot(slot.uri)}
                             >
                               <RotateCcwIcon size={14} />
@@ -1951,7 +1828,7 @@ export function SimpleTemplateStudio({
             {slotsSummary.bundledMedia.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 900 }}>
-                  Video &amp; Musik Bawaan ({slotsSummary.bundledMedia.length})
+                  {t('Video & Musik Bawaan', 'Bundled Video & Music')} ({slotsSummary.bundledMedia.length})
                 </div>
                 <div className="sts-bundled-list">
                   {slotsSummary.bundledMedia.map((m) => {
@@ -1969,10 +1846,10 @@ export function SimpleTemplateStudio({
                           <span
                             className={`sts-status-dot ${isOk ? 'sts-status-ok' : 'sts-status-missing'}`}
                           />
-                          <strong>{m.kind === 'audio' ? 'Musik' : 'Video'}:</strong> {m.fileName}
+                          <strong>{m.kind === 'audio' ? t('Musik', 'Music') : 'Video'}:</strong> {m.fileName}
                         </div>
                         <label className="sts-btn sts-btn-sm">
-                          {isOk ? 'Ganti' : 'Pilih'}
+                          {isOk ? t('Ganti', 'Replace') : t('Pilih', 'Pick')}
                           <input
                             type="file"
                             accept={m.kind === 'audio' ? 'audio/*' : 'video/*'}
@@ -1990,6 +1867,157 @@ export function SimpleTemplateStudio({
                 </div>
               </div>
             )}
+
+            {/* Compact Text & Watermark Detector BELOW Photo Slots (Collapsed by default) */}
+            <div className="sts-banned-bar">
+              <div className="sts-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span className="sts-banned-label">
+                  {t('Teks & Watermark', 'Text & Watermark')} ({textOverlaySummary.flaggedGroups.length})
+                </span>
+                <div className="sts-row" style={{ gap: 6 }}>
+                  {textOverlaySummary.flaggedGroups.some((g) => !g.hidden) && (
+                    <button
+                      type="button"
+                      className="sts-btn sts-btn-dark sts-btn-sm"
+                      onClick={handleHideAllFlagged}
+                    >
+                      {t('Sembunyikan Semua', 'Hide All')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`sts-btn sts-btn-sm ${showTextPanel ? 'sts-btn-dark' : ''}`}
+                    onClick={() => setShowTextPanel((v) => !v)}
+                  >
+                    {showTextPanel ? t('Tutup', 'Close') : t('Atur / Buka', 'Manage')}
+                  </button>
+                </div>
+              </div>
+
+              {showTextPanel && (
+                <>
+                  <input
+                    type="text"
+                    className="sts-input"
+                    placeholder={t(
+                      'Kata terlarang tambahan (pisah koma — mis. kannxue, diksz)',
+                      'Extra banned words (comma-separated — e.g. kannxue, diksz)',
+                    )}
+                    value={customBannedInput}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setCustomBannedInput(v);
+                      try {
+                        window.localStorage.setItem('sts_custom_banned_terms', v);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  />
+
+                  <label className="sts-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={autoHideInstructions}
+                      onChange={(e) => setAutoHideInstructions(e.target.checked)}
+                    />
+                    <span>
+                      {t(
+                        'Otomatis sembunyikan teks instruksi saat foto diganti',
+                        'Auto-hide instruction text when photos are replaced',
+                      )}
+                    </span>
+                  </label>
+
+                  {textOverlaySummary.flaggedGroups.length > 0 && (
+                    <div className="sts-row" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="sts-btn sts-btn-sm"
+                        onClick={handleShowAllDetected}
+                      >
+                        {t('Tampilkan Semua', 'Show All')}
+                      </button>
+                    </div>
+                  )}
+
+                  {textOverlaySummary.allGroups.length === 0 ? (
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4b5563' }}>
+                      {t(
+                        'Tidak ada teks terlarang atau overlay watermark terdeteksi di preset ini.',
+                        'No instruction text or watermark overlays detected in this preset.',
+                      )}
+                    </div>
+                  ) : (
+                    <div className="sts-text-list">
+                      {textOverlaySummary.allGroups.map((group: GroupedTextOrOverlaySlot) => {
+                        const badgeLabel =
+                          group.category === 'instruction'
+                            ? t('Instruksi', 'Instruction')
+                            : group.category === 'watermark'
+                              ? 'Watermark'
+                              : group.category === 'overlay_watermark'
+                                ? 'Overlay WM'
+                                : t('Teks Desain', 'Design Text');
+                        return (
+                          <div
+                            key={group.groupKey}
+                            className={`sts-text-item ${group.hidden ? 'is-hidden' : ''}`}
+                          >
+                            <div className="sts-text-item-top">
+                              <div className="sts-text-item-meta">
+                                <span className={`sts-cat-badge sts-cat-${group.category}`}>
+                                  {badgeLabel}
+                                </span>
+                                <span className="sts-text-layer-name" title={group.label}>
+                                  {group.label}
+                                  {group.layerCount > 1 ? ` (${group.layerCount} layer)` : ''}
+                                  {group.nestedInLabel ? ` · ${t('di', 'in')} ${group.nestedInLabel}` : ''}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className={`sts-btn sts-btn-sm ${group.hidden ? 'sts-btn-primary' : ''}`}
+                                onClick={() => {
+                                  const patches: Record<string, LayerPatch> = {};
+                                  for (const key of group.pathKeys) {
+                                    patches[key] = { hidden: !group.hidden };
+                                  }
+                                  void applyPatches(patches);
+                                }}
+                              >
+                                {group.hidden ? t('Tampilkan', 'Show') : t('Sembunyikan', 'Hide')}
+                              </button>
+                            </div>
+                            {group.matchedReasons.length > 0 && (
+                              <div className="sts-text-reasons">
+                                {t('Cocok', 'Matched')}: {group.matchedReasons.join(' · ')}
+                              </div>
+                            )}
+                            {group.kind === 'text' && (
+                              <input
+                                type="text"
+                                className="sts-input"
+                                value={group.textContent}
+                                disabled={group.hidden}
+                                placeholder={t('Kosongkan atau ubah teks…', 'Clear or edit text…')}
+                                onChange={(e) => {
+                                  const patches: Record<string, LayerPatch> = {};
+                                  for (const key of group.pathKeys) {
+                                    patches[key] = { textContent: e.target.value };
+                                  }
+                                  void applyPatches(patches);
+                                }}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
 
             {/* INTEGRATED RENDER & EXPORT MP4 BOX RIGHT BELOW AUDIO/MEDIA */}
             <div className="sts-export-box">

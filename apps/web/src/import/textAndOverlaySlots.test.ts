@@ -32,7 +32,7 @@ function makeLayer(partial: Partial<AmLayer> & { id: string; tag: AmLayer['tag']
   };
 }
 
-function makeProject(layers: AmLayer[]): AmProject {
+function makeProject(layers: AmLayer[], totalTime = 10000): AmProject {
   return {
     scene: {
       title: 'Test Preset',
@@ -40,7 +40,7 @@ function makeProject(layers: AmLayer[]): AmProject {
       height: 1920,
       fps: 60,
       fphs: 6000,
-      totalTime: 10000,
+      totalTime,
       bgcolor: '#ff000000',
       bgcolorRgba: { r: 0, g: 0, b: 0, a: 1 },
       amver: 106,
@@ -53,7 +53,7 @@ function makeProject(layers: AmLayer[]): AmProject {
 }
 
 describe('detectTextAndOverlaySlots', () => {
-  it('flags placeholder instruction text like "9:16 ur picture\\nkannxue" and Indonesian instructions', () => {
+  it('flags placeholder text including no-space UrPict and Indonesian instructions while leaving lyrics alone', () => {
     const project = makeProject([
       makeLayer({
         id: 't1',
@@ -77,19 +77,73 @@ describe('detectTextAndOverlaySlots', () => {
         id: 't4',
         tag: 'text',
         label: 'Lirik',
-        text: { content: 'Malam yang tenang', fontSize: 40, font: 'Roboto', wrapWidth: 500, align: 'center' },
+        text: { content: '#kalau bulan bisa ngomong..', fontSize: 40, font: 'Roboto', wrapWidth: 500, align: 'center' },
+      }),
+      makeLayer({
+        id: 't5',
+        tag: 'text',
+        label: 'Teks 5',
+        text: { content: "'UrPict 9:16`", fontSize: 24, font: 'Roboto', wrapWidth: 400, align: 'center' },
       }),
     ]);
 
     const res = detectTextAndOverlaySlots(project);
-    expect(res.flaggedSlots.map((s) => s.pathKey)).toEqual(['t1', 't2', 't3']);
+    expect(res.flaggedSlots.map((s) => s.pathKey)).toEqual(['t1', 't2', 't5', 't3']);
     expect(res.flaggedSlots[0]?.category).toBe('instruction');
     expect(res.flaggedSlots[1]?.category).toBe('instruction');
-    expect(res.flaggedSlots[2]?.category).toBe('watermark');
+    expect(res.flaggedSlots[2]?.category).toBe('instruction');
+    expect(res.flaggedSlots[3]?.category).toBe('watermark');
     expect(res.designTextSlots.map((s) => s.pathKey)).toEqual(['t4']);
   });
 
-  it('supports custom banned terms and nested embedScene layers plus overlay PNG watermarks', () => {
+  it('never flags beat-cut user photo slots named WM FENXDZ, flags persistent full-duration ini wm overlay once', () => {
+    const project = makeProject(
+      [
+        makeLayer({
+          id: 'p1',
+          tag: 'shape',
+          label: 'WM FENXDZ [8139815].png',
+          fillImage: 'amproj:WM FENXDZ [8139815].png',
+          startTime: 0,
+          endTime: 1000,
+        }),
+        makeLayer({
+          id: 'p2',
+          tag: 'shape',
+          label: 'WM FENXDZ [8139815].png',
+          fillImage: 'amproj:WM FENXDZ [8139815].png',
+          startTime: 1000,
+          endTime: 2000,
+        }),
+        makeLayer({
+          id: 'p3',
+          tag: 'shape',
+          label: 'WM FENXDZ [8139815].png',
+          fillImage: 'amproj:WM FENXDZ [8139815].png',
+          startTime: 2000,
+          endTime: 3000,
+        }),
+        makeLayer({
+          id: 'wm1',
+          tag: 'shape',
+          label: 'ini wm fenxdz',
+          fillImage: 'amproj:IMG-WA0076.jpg',
+          startTime: 0,
+          endTime: 16000,
+        }),
+      ],
+      16000,
+    );
+
+    const res = detectTextAndOverlaySlots(project, [], {
+      photoSlotUris: new Set(['amproj:WM FENXDZ [8139815].png']),
+    });
+    expect(res.flaggedSlots.map((s) => s.pathKey)).toEqual(['wm1']);
+    expect(res.flaggedSlots[0]?.category).toBe('overlay_watermark');
+    expect(res.flaggedGroups).toHaveLength(1);
+  });
+
+  it('groups duplicate text layers and patches nested scenes immutably', () => {
     const nested = makeProject([
       makeLayer({
         id: 'nt1',
@@ -99,36 +153,32 @@ describe('detectTextAndOverlaySlots', () => {
       }),
     ]);
 
+    const dupLayers: AmLayer[] = Array.from({ length: 10 }, (_, idx) =>
+      makeLayer({
+        id: `dup-${idx}`,
+        tag: 'text',
+        label: `Kyyzz ${idx}`,
+        text: { content: 'Kyyzz', fontSize: 24, font: 'Roboto', wrapWidth: 400, align: 'center' },
+      }),
+    );
+
     const project = makeProject([
-      makeLayer({
-        id: 'emb1',
-        tag: 'embedScene',
-        label: 'Group 1',
-        nestedScene: nested,
-      }),
-      makeLayer({
-        id: 'img1',
-        tag: 'shape',
-        label: 'WM Logo PNG',
-        fillImage: 'am:wm_logo.png',
-      }),
+      makeLayer({ id: 'emb1', tag: 'embedScene', label: 'Group 1', nestedScene: nested }),
+      ...dupLayers,
     ]);
 
     const customTerms = parseCustomBannedTerms('kannxue, diksz');
     const res = detectTextAndOverlaySlots(project, customTerms);
-    expect(res.flaggedSlots.length).toBe(2);
-    expect(res.flaggedSlots.some((s) => s.pathKey === 'emb1/nt1' && s.category === 'instruction')).toBe(true);
-    expect(res.flaggedSlots.some((s) => s.pathKey === 'img1' && s.category === 'overlay_watermark')).toBe(true);
+    expect(res.flaggedSlots.map((s) => s.pathKey)).toEqual(['emb1/nt1']);
+    expect(res.designTextGroups).toHaveLength(1);
+    expect(res.designTextGroups[0]?.layerCount).toBe(10);
+    expect(res.designTextGroups[0]?.pathKeys).toHaveLength(10);
 
-    // Patch nested text layer & overlay hidden state immutably
     const patched = applyLayerPatchesToProject(project, {
       'emb1/nt1': { hidden: true, textContent: 'Aji Studio' },
-      img1: { hidden: true },
     });
     expect(patched.layers[0]?.nestedScene?.layers[0]?.hidden).toBe(true);
     expect(patched.layers[0]?.nestedScene?.layers[0]?.text?.content).toBe('Aji Studio');
-    expect(patched.layers[1]?.hidden).toBe(true);
-    // Original remains unchanged
-    expect(project.layers[1]?.hidden).toBeUndefined();
+    expect(project.layers[0]?.nestedScene?.layers[0]?.hidden).toBeUndefined();
   });
 });
