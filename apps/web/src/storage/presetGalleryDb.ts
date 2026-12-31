@@ -1,5 +1,6 @@
 export interface GalleryPresetRecord {
   id: string;
+  slug?: string;
   title: string;
   sourceUrl?: string;
   sourceName: string;
@@ -8,6 +9,7 @@ export interface GalleryPresetRecord {
   durationMs: number;
   sceneCount: number;
   favorite: boolean;
+  likeCount?: number;
   createdAt: number;
   lastUsedAt: number;
   posterDataUrl?: string;

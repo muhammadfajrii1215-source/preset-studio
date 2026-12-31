@@ -77,6 +77,8 @@ export async function fetchServerCatalog(
     const rawItems = Array.isArray(data.items) ? data.items : [];
     const items: GalleryPresetRecord[] = rawItems.map((item) => ({
       ...item,
+      slug: item.slug,
+      likeCount: Math.max(0, Number(item.likeCount ?? 0)),
       isBuiltIn: true,
       favorite: Boolean(item.favorite),
     }));
@@ -102,36 +104,180 @@ export function findCatalogPresetBySourceUrl(
   return catalogItems.find((b) => normalizeUrlKey(b.sourceUrl) === key);
 }
 
+function isLegacyLocalPresetAssetUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return false;
+  return /(?:^|\/)presets\/[^/?#]+\.(?:jpe?g|png|webp|mp4|webm)(?:[?#]|$)/i.test(trimmed);
+}
+
 /**
  * Merges server catalog items with IndexedDB user records without duplicates.
- * Preserves cached packageBytes, favorite state, lastUsedAt, and custom previewVideoBlob.
+ * Absorbs ALL legacy/duplicate local records matching each catalog item's id, sourceUrl, or handle+title,
+ * drops stale pre-migration built-in entries referencing removed `/presets/*` paths,
+ * and preserves cached packageBytes, favorite state, lastUsedAt, and custom previewVideoBlob.
  */
 export function mergeWithCatalogPresets(
   catalogItems: GalleryPresetRecord[],
   userItems: GalleryPresetRecord[],
 ): GalleryPresetRecord[] {
   const matchedUserIds = new Set<string>();
+  const catalogUrlKeys = new Set(
+    catalogItems.map((c) => normalizeUrlKey(c.sourceUrl)).filter(Boolean),
+  );
+
   const mergedCatalog: GalleryPresetRecord[] = catalogItems.map((remote) => {
     const remoteUrlKey = normalizeUrlKey(remote.sourceUrl);
-    const match = userItems.find(
-      (u) => u.id === remote.id || (remoteUrlKey !== '' && normalizeUrlKey(u.sourceUrl) === remoteUrlKey),
+    const matches = userItems
+      .filter(
+        (u) =>
+          u.id === remote.id ||
+          (remoteUrlKey !== '' && normalizeUrlKey(u.sourceUrl) === remoteUrlKey) ||
+          Boolean(
+            u.isBuiltIn &&
+              remote.creatorHandle &&
+              u.creatorHandle === remote.creatorHandle &&
+              u.title === remote.title,
+          ),
+      )
+      .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+
+    if (matches.length === 0) return remote;
+    for (const m of matches) matchedUserIds.add(m.id);
+
+    const latest = matches[0]!;
+    const bestPackageBytes = matches.find((m) => m.packageBytes)?.packageBytes;
+    const bestPreviewBlob = matches.find((m) => m.previewVideoBlob)?.previewVideoBlob;
+    const earliestCreatedAt = Math.min(
+      remote.createdAt,
+      ...matches.map((m) => m.createdAt || remote.createdAt),
     );
-    if (!match) return remote;
-    matchedUserIds.add(match.id);
+    const latestUsedAt = Math.max(remote.lastUsedAt, ...matches.map((m) => m.lastUsedAt));
+
+    const safePoster =
+      remote.posterDataUrl ??
+      (latest.posterDataUrl && !isLegacyLocalPresetAssetUrl(latest.posterDataUrl)
+        ? latest.posterDataUrl
+        : undefined);
+
     return {
-      ...match,
+      ...latest,
       ...remote,
-      favorite: match.favorite,
-      lastUsedAt: Math.max(remote.lastUsedAt, match.lastUsedAt),
-      createdAt: Math.min(remote.createdAt, match.createdAt || remote.createdAt),
-      packageBytes: match.packageBytes,
-      previewVideoBlob: match.previewVideoBlob,
-      posterDataUrl: remote.posterDataUrl ?? match.posterDataUrl,
+      favorite: matches.some((m) => m.favorite),
+      lastUsedAt: latestUsedAt,
+      createdAt: earliestCreatedAt,
+      packageBytes: bestPackageBytes,
+      previewVideoBlob: bestPreviewBlob,
+      posterDataUrl: safePoster,
       previewVideoUrl: remote.previewVideoUrl,
+      slug: remote.slug,
+      likeCount: Math.max(0, Number(remote.likeCount ?? 0)),
       isBuiltIn: true,
     };
   });
 
-  const extraUserItems = userItems.filter((u) => !matchedUserIds.has(u.id));
+  // Drop unmatched stale pre-migration built-ins and deduplicate remaining user records by id/sourceUrl
+  const candidates = userItems
+    .filter((u) => {
+      if (matchedUserIds.has(u.id)) return false;
+      if (u.isBuiltIn) return false;
+      const urlKey = normalizeUrlKey(u.sourceUrl);
+      if (urlKey && catalogUrlKeys.has(urlKey)) return false;
+      return true;
+    })
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  const extraUserItems: GalleryPresetRecord[] = [];
+  for (const item of candidates) {
+    if (seenIds.has(item.id)) continue;
+    const urlKey = normalizeUrlKey(item.sourceUrl);
+    if (urlKey && seenUrls.has(urlKey)) continue;
+    seenIds.add(item.id);
+    if (urlKey) seenUrls.add(urlKey);
+    extraUserItems.push({
+      ...item,
+      posterDataUrl: isLegacyLocalPresetAssetUrl(item.posterDataUrl)
+        ? undefined
+        : item.posterDataUrl,
+      previewVideoUrl: isLegacyLocalPresetAssetUrl(item.previewVideoUrl)
+        ? undefined
+        : item.previewVideoUrl,
+    });
+  }
+
   return [...mergedCatalog, ...extraUserItems];
+}
+
+const VOTER_STORAGE_KEY = 'sts_voter_id';
+let memoryVoterId: string | null = null;
+
+/**
+ * Returns a persistent anonymous voter ID stored in localStorage (with in-memory fallback).
+ * The server hashes this ID with SHA-256 before storing in D1 `preset_likes`.
+ */
+export function getOrCreateVoterId(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const existing = window.localStorage.getItem(VOTER_STORAGE_KEY)?.trim();
+      if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) {
+        return existing;
+      }
+      const next =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem(VOTER_STORAGE_KEY, next);
+      return next;
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+  if (!memoryVoterId) {
+    memoryVoterId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+  return memoryVoterId;
+}
+
+/**
+ * Toggles a preset like on the Cloudflare D1 catalog backend.
+ * Returns the authoritative server count, or null if backend is unconfigured or offline.
+ */
+export async function toggleServerPresetLike(
+  slug: string,
+  liked: boolean,
+  options: { baseUrl?: string } = {},
+): Promise<{ slug: string; liked: boolean; likeCount: number } | null> {
+  const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const baseUrl = (options.baseUrl ?? resolveCatalogApiBaseUrl()).replace(/\/+$/, '');
+  if (!cleanSlug || !baseUrl) return null;
+
+  try {
+    const resp = await fetch(`${baseUrl}/api/presets/${encodeURIComponent(cleanSlug)}/like`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Voter-Id': getOrCreateVoterId(),
+      },
+      body: JSON.stringify({ liked }),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      slug?: string;
+      liked?: boolean;
+      likeCount?: number;
+    };
+    return {
+      slug: data.slug ?? cleanSlug,
+      liked: Boolean(data.liked ?? liked),
+      likeCount: Math.max(0, Number(data.likeCount ?? 0)),
+    };
+  } catch {
+    return null;
+  }
 }

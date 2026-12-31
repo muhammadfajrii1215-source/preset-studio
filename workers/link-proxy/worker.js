@@ -194,6 +194,7 @@ function mapCatalogRow(row, workerOrigin) {
     hasAudio: Boolean(row.has_audio),
     posterDataUrl: `${workerOrigin}/media/${row.cover_key}`,
     previewVideoUrl: `${workerOrigin}/media/${row.preview_key}`,
+    likeCount: Number(row.like_count || 0),
     createdAt: Number(row.created_at),
     lastUsedAt: Number(row.updated_at),
     isBuiltIn: true,
@@ -201,12 +202,25 @@ function mapCatalogRow(row, workerOrigin) {
   };
 }
 
+const VOTER_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+async function computeVoterHash(request) {
+  const voterHeader = (request.headers.get('X-Voter-Id') || '').trim();
+  const rawIdentity = VOTER_ID_RE.test(voterHeader)
+    ? `vid:${voterHeader}`
+    : `ip:${request.headers.get('CF-Connecting-IP') || 'anon'}`;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawIdentity));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function corsHeaders(request, env) {
   const allowedList = getAllowedOrigins(env);
   const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
   const headers = {
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, X-Voter-Id',
     'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Resolved-Url',
     Vary: 'Origin',
   };
@@ -1041,7 +1055,7 @@ async function handleCatalogRequest(reqUrl, request, env, ctx) {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'public, max-age=60, s-maxage=120',
+        'Cache-Control': 'public, max-age=10, s-maxage=20',
         'Access-Control-Allow-Origin': '*',
         'X-Content-Type-Options': 'nosniff',
       },
@@ -1078,6 +1092,94 @@ export default {
     // Public paginated catalog API
     if (path === '/api/catalog' && request.method === 'GET') {
       return await handleCatalogRequest(reqUrl, request, env, ctx);
+    }
+
+    // Public like toggle API (origin-restricted, privacy-preserving hashed voter id)
+    if (request.method === 'POST' && /^\/api\/presets\/[a-z0-9_-]+\/like$/i.test(path)) {
+      if (!isOriginAllowed(request, env, true)) {
+        return new Response(JSON.stringify({ error: 'Origin not allowed.' }), {
+          status: 403,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store',
+            Vary: 'Origin',
+          },
+        });
+      }
+      const rl = checkRateLimit(request, 'like', 60);
+      if (!rl.allowed) {
+        return new Response(JSON.stringify({ error: 'Rate limit exceeded. Try again shortly.' }), {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Retry-After': String(rl.retryAfterSec),
+            ...corsHeaders(request, env),
+          },
+        });
+      }
+      if (!env?.DB) return jsonResponse({ error: 'Database not bound.' }, 503, request, env);
+      const slugMatch = /^\/api\/presets\/([a-z0-9_-]+)\/like$/i.exec(path);
+      const slug = (slugMatch?.[1] || '').toLowerCase();
+      if (!slug) return jsonResponse({ error: 'Invalid slug.' }, 400, request, env);
+
+      const exists = await env.DB.prepare('SELECT slug FROM presets WHERE slug = ? AND status = ?')
+        .bind(slug, 'published')
+        .first();
+      if (!exists) return jsonResponse({ error: 'Preset not found.' }, 404, request, env);
+
+      let body = {};
+      try {
+        const text = await request.text();
+        if (text.trim()) body = JSON.parse(text);
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON body.' }, 400, request, env);
+      }
+
+      const voterHash = await computeVoterHash(request);
+      let nextLiked;
+      if (typeof body.liked === 'boolean') {
+        nextLiked = body.liked;
+      } else {
+        const prev = await env.DB.prepare(
+          'SELECT 1 AS ok FROM preset_likes WHERE preset_slug = ? AND voter_hash = ?',
+        )
+          .bind(slug, voterHash)
+          .first();
+        nextLiked = !prev;
+      }
+
+      if (nextLiked) {
+        await env.DB.prepare(
+          'INSERT OR IGNORE INTO preset_likes (preset_slug, voter_hash, created_at) VALUES (?, ?, ?)',
+        )
+          .bind(slug, voterHash, Date.now())
+          .run();
+      } else {
+        await env.DB.prepare(
+          'DELETE FROM preset_likes WHERE preset_slug = ? AND voter_hash = ?',
+        )
+          .bind(slug, voterHash)
+          .run();
+      }
+
+      await env.DB.prepare(
+        'UPDATE presets SET like_count = (SELECT COUNT(*) FROM preset_likes WHERE preset_slug = ?) WHERE slug = ?',
+      )
+        .bind(slug, slug)
+        .run();
+
+      const updated = await env.DB.prepare('SELECT like_count FROM presets WHERE slug = ?')
+        .bind(slug)
+        .first();
+      const likeCount = Number(updated?.like_count || 0);
+
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      if (cache && ctx) {
+        const defaultCatalogUrl = `${reqUrl.origin}/api/catalog?page=1&limit=24`;
+        ctx.waitUntil(cache.delete(new Request(defaultCatalogUrl, { method: 'GET' })));
+      }
+
+      return jsonResponse({ ok: true, slug, liked: nextLiked, likeCount }, 200, request, env);
     }
 
     // Public single preset detail API

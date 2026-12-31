@@ -93,6 +93,7 @@ import {
   fetchServerCatalog,
   findCatalogPresetBySourceUrl,
   mergeWithCatalogPresets,
+  toggleServerPresetLike,
 } from '../storage/builtInPresets.js';
 import '../simple-studio.css';
 
@@ -1696,11 +1697,43 @@ export function SimpleTemplateStudio({
             onOpenPreset={(item) => void handleOpenFromGallery(item)}
             onToggleFavorite={(id) => {
               const target = galleryItems.find((g) => g.id === id);
-              if (target?.isBuiltIn) {
+              if (!target) return;
+              const nextLiked = !target.favorite;
+              const optimisticCount = Math.max(0, (target.likeCount ?? 0) + (nextLiked ? 1 : -1));
+              setGalleryItems((prev) =>
+                prev.map((item) =>
+                  item.id === id
+                    ? { ...item, favorite: nextLiked, likeCount: optimisticCount }
+                    : item,
+                ),
+              );
+              if (target.isBuiltIn) {
+                const slug = target.slug || target.id.replace(/^catalog::/, '');
+                catalogItemsRef.current = catalogItemsRef.current.map((c) =>
+                  c.id === id ? { ...c, likeCount: optimisticCount } : c,
+                );
+                setCatalogItems(catalogItemsRef.current);
                 void upsertGalleryPreset({
                   ...target,
-                  favorite: !target.favorite,
+                  favorite: nextLiked,
+                  likeCount: optimisticCount,
                 }).then(() => refreshGallery());
+                if (slug) {
+                  void toggleServerPresetLike(slug, nextLiked).then((res) => {
+                    if (!res) return;
+                    catalogItemsRef.current = catalogItemsRef.current.map((c) =>
+                      c.id === id ? { ...c, likeCount: res.likeCount } : c,
+                    );
+                    setCatalogItems(catalogItemsRef.current);
+                    setGalleryItems((prev) =>
+                      prev.map((item) =>
+                        item.id === id
+                          ? { ...item, favorite: res.liked, likeCount: res.likeCount }
+                          : item,
+                      ),
+                    );
+                  });
+                }
               } else {
                 void toggleGalleryPresetFavorite(id).then(() => refreshGallery());
               }

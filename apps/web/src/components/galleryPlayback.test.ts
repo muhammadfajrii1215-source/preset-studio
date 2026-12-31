@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDurationClock, selectAmbientAutoplayIds } from './galleryPlayback.js';
+import { formatDurationClock, formatLikeCount, selectAmbientAutoplayIds } from './galleryPlayback.js';
 
 describe('formatDurationClock', () => {
   it('formats durations as m:ss', () => {
@@ -8,6 +8,22 @@ describe('formatDurationClock', () => {
     expect(formatDurationClock(18900)).toBe('0:19');
     expect(formatDurationClock(65000)).toBe('1:05');
     expect(formatDurationClock(-5000)).toBe('0:00');
+  });
+});
+
+describe('formatLikeCount', () => {
+  it('formats like counts compactly in ID and EN', () => {
+    expect(formatLikeCount(0, 'id')).toBe('0');
+    expect(formatLikeCount(235, 'id')).toBe('235');
+    expect(formatLikeCount(1000, 'id')).toBe('1 rb');
+    expect(formatLikeCount(2500, 'id')).toBe('2,5 rb');
+    expect(formatLikeCount(1200000, 'id')).toBe('1,2 jt');
+
+    expect(formatLikeCount(0, 'en')).toBe('0');
+    expect(formatLikeCount(235, 'en')).toBe('235');
+    expect(formatLikeCount(1000, 'en')).toBe('1k');
+    expect(formatLikeCount(2500, 'en')).toBe('2.5k');
+    expect(formatLikeCount(1200000, 'en')).toBe('1.2M');
   });
 });
 

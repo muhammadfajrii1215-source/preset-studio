@@ -17,6 +17,20 @@ export function formatDurationClock(ms: number): string {
 }
 
 /**
+ * Formats a like count compactly (`0`, `235`, `1,5 rb` / `1.5k`, `2 rb` / `2k`, `1,2 jt` / `1.2M`).
+ */
+export function formatLikeCount(count: number, lang: 'id' | 'en' = 'id'): string {
+  const n = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) {
+    const val = (n / 1000).toFixed(1).replace(/\.0$/, '');
+    return lang === 'id' ? `${val.replace('.', ',')} rb` : `${val}k`;
+  }
+  const val = (n / 1_000_000).toFixed(1).replace(/\.0$/, '');
+  return lang === 'id' ? `${val.replace('.', ',')} jt` : `${val}M`;
+}
+
+/**
  * Selects up to `maxCount` unique visible playable card IDs outside `hoveredId`.
  * Preserves still-visible IDs from `previousAmbientIds` first to avoid flicker on small scroll nudges,
  * then fills remaining slots randomly via a partial Fisher-Yates shuffle.

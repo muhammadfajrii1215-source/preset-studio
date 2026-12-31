@@ -1175,6 +1175,44 @@ body:has(.sts-root),
   flex-shrink: 0;
 }
 
+.sts-gal-like-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--nb-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.sts-gal-like-btn:hover {
+  background: var(--nb-green-mint);
+  color: var(--nb-ink);
+}
+
+.sts-gal-like-btn:active {
+  transform: scale(0.95);
+}
+
+.sts-gal-like-btn.is-fav {
+  background: var(--nb-green-mint);
+  border-color: var(--nb-green);
+  color: var(--nb-green-deep);
+}
+
+.sts-gal-like-btn.is-fav svg {
+  color: var(--nb-green);
+}
+
 .sts-gal-ghost-btn {
   width: 28px;
   height: 28px;

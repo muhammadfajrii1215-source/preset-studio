@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLang } from '../i18n.js';
 import {
   formatDurationClock,
+  formatLikeCount,
   selectAmbientAutoplayIds,
 } from './galleryPlayback.js';
 import {
@@ -68,7 +69,7 @@ function GalleryCard({
   onDelete,
   onAttachPreviewVideo,
 }: GalleryCardProps) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const [blobVideoUrl, setBlobVideoUrl] = useState<string | null>(null);
@@ -245,23 +246,25 @@ function GalleryCard({
         <div className="sts-gal-meta-actions">
           <button
             type="button"
-            className={`sts-gal-ghost-btn ${item.favorite ? 'is-fav' : ''}`}
+            className={`sts-gal-like-btn ${item.favorite ? 'is-fav' : ''}`}
             title={
               item.favorite
-                ? t('Hapus dari favorit', 'Remove from favorites')
-                : t('Tandai favorit', 'Add to favorites')
+                ? t('Batal suka', 'Unlike')
+                : t('Suka preset ini', 'Like this preset')
             }
             aria-label={
               item.favorite
-                ? t('Hapus dari favorit', 'Remove from favorites')
-                : t('Tandai favorit', 'Add to favorites')
+                ? t('Batal suka', 'Unlike')
+                : t('Suka preset ini', 'Like this preset')
             }
+            aria-pressed={item.favorite}
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(item.id);
             }}
           >
-            <HeartIcon size={15} filled={item.favorite} />
+            <HeartIcon size={14} filled={item.favorite} />
+            <span>{formatLikeCount(item.likeCount ?? (item.favorite ? 1 : 0), lang)}</span>
           </button>
 
           {!item.isBuiltIn && (
@@ -607,12 +610,12 @@ export function PresetGalleryGrid({
         <button
           type="button"
           className={`sts-btn sts-btn-sm ${onlyFavorites ? 'sts-btn-primary' : ''}`}
-          title={t('Favorit', 'Favorites')}
-          aria-label={t('Favorit', 'Favorites')}
+          title={t('Disukai', 'Liked')}
+          aria-label={t('Disukai', 'Liked')}
           onClick={() => setOnlyFavorites((v) => !v)}
         >
           <HeartIcon size={13} filled={onlyFavorites} />
-          <span>{t('Favorit', 'Favorites')}</span>
+          <span>{t('Disukai', 'Liked')}</span>
         </button>
 
         <button

@@ -102,4 +102,79 @@ describe('server catalog helpers', () => {
     expect(merged[0]?.packageBytes).toBe(cachedBytes);
     expect(merged[1]?.id).toBe('custom-user-preset');
   });
+
+  it('absorbs multiple legacy duplicates for the same catalog preset and drops stale /presets/* built-ins', () => {
+    const cachedBytes = new Uint8Array([9, 8, 7]).buffer;
+    const userItems: GalleryPresetRecord[] = [
+      {
+        id: 'builtin::satopreset',
+        title: 'Aku Malu Malu',
+        creatorHandle: '@satopreset',
+        sourceUrl: sampleCatalogItem.sourceUrl,
+        sourceName: 'satopreset.amproj',
+        aspectLabel: '9:16',
+        photoSlotCount: 3,
+        durationMs: 14249,
+        sceneCount: 2,
+        favorite: true,
+        createdAt: 400,
+        lastUsedAt: 8000,
+        posterDataUrl: '/preset-studio/presets/satopreset.jpg',
+        previewVideoUrl: '/preset-studio/presets/satopreset.mp4',
+        isBuiltIn: true,
+      },
+      {
+        id: `${sampleCatalogItem.sourceUrl?.toLowerCase()}::9:16`,
+        title: 'Aku Malu Malu',
+        sourceUrl: `${sampleCatalogItem.sourceUrl}/`,
+        sourceName: 'satopreset.amproj',
+        aspectLabel: '9:16',
+        photoSlotCount: 3,
+        durationMs: 14249,
+        sceneCount: 2,
+        favorite: false,
+        createdAt: 600,
+        lastUsedAt: 9500,
+        posterDataUrl: 'https://muhammadfajrii1215-source.github.io/preset-studio/presets/satopreset.jpg',
+        packageBytes: cachedBytes,
+      },
+      {
+        id: 'builtin::removed-preset',
+        title: 'Old Removed Preset',
+        sourceName: 'old.amproj',
+        aspectLabel: '9:16',
+        photoSlotCount: 3,
+        durationMs: 10000,
+        sceneCount: 1,
+        favorite: false,
+        createdAt: 100,
+        lastUsedAt: 200,
+        posterDataUrl: '/preset-studio/presets/old.jpg',
+        isBuiltIn: true,
+      },
+      {
+        id: 'custom-user-keep',
+        title: 'My Own XML',
+        sourceName: 'mine.xml',
+        aspectLabel: '9:16',
+        photoSlotCount: 1,
+        durationMs: 4000,
+        sceneCount: 1,
+        favorite: false,
+        createdAt: 300,
+        lastUsedAt: 400,
+        posterDataUrl: '/preset-studio/presets/legacy-broken.jpg',
+      },
+    ];
+
+    const merged = mergeWithCatalogPresets([sampleCatalogItem], userItems);
+    expect(merged).toHaveLength(2);
+    expect(merged[0]?.id).toBe('catalog::satopreset');
+    expect(merged[0]?.favorite).toBe(true);
+    expect(merged[0]?.packageBytes).toBe(cachedBytes);
+    expect(merged[0]?.posterDataUrl).toBe(sampleCatalogItem.posterDataUrl);
+    expect(merged[0]?.previewVideoUrl).toBe(sampleCatalogItem.previewVideoUrl);
+    expect(merged[1]?.id).toBe('custom-user-keep');
+    expect(merged[1]?.posterDataUrl).toBeUndefined();
+  });
 });
