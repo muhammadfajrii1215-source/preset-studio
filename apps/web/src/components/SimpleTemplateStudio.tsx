@@ -140,13 +140,17 @@ function detectInitialAutoPreviewQuality(): PreviewQuality {
     // ignore probe errors
   }
 
-  if (isSoftwareGpu || isSmallOrTouch || cores <= 4 || memGb <= 4) {
+  if (isSoftwareGpu) {
     return 'ultra_lite';
   }
-  if (cores >= 8 && memGb >= 8) {
-    return 'normal';
+  if (isSmallOrTouch || cores <= 4 || memGb <= 4) {
+    return 'lite';
   }
-  return 'lite';
+  return 'normal';
+}
+
+function getStillPreviewQuality(isSoftwareGpu?: boolean): PreviewQuality {
+  return isSoftwareGpu ? 'lite' : 'normal';
 }
 
 function stepDownPreviewQuality(q: PreviewQuality): PreviewQuality | null {
@@ -189,7 +193,7 @@ function computePreviewDimensions(
   quality: PreviewQuality,
 ): { width: number; height: number } {
   const base = resolveProjectBaseDimensions(project.scene);
-  const maxShort = quality === 'ultra_lite' ? 270 : quality === 'lite' ? 360 : 540;
+  const maxShort = quality === 'ultra_lite' ? 360 : quality === 'lite' ? 540 : 720;
   const shortSide = Math.min(base.width, base.height);
   if (shortSide <= maxShort) {
     return { width: base.width, height: base.height };
@@ -402,12 +406,24 @@ export function SimpleTemplateStudio({
   }, []);
 
   const stopPlayback = useCallback(() => {
+    const wasPlaying = rafRef.current !== null;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
     setIsPlaying(false);
-    rendererRef.current?.syncAudio(currentTimeRef.current, false);
+    const renderer = rendererRef.current;
+    if (renderer) {
+      renderer.syncAudio(currentTimeRef.current, false);
+      const proj = renderer.getProject();
+      if (wasPlaying && proj) {
+        const stillDims = computePreviewDimensions(proj, getStillPreviewQuality(autoQualityRef.current === 'ultra_lite'));
+        previewDimsRef.current = stillDims;
+        renderer.setViewportSize(stillDims);
+        renderer.resize(stillDims.width, stillDims.height);
+        renderer.renderFrame(currentTimeRef.current, { width: stillDims.width, height: stillDims.height });
+      }
+    }
   }, []);
 
   const disposeRenderer = useCallback(() => {
@@ -608,9 +624,19 @@ export function SimpleTemplateStudio({
     return renderer;
   }, []);
 
-  const renderAtTime = useCallback(async (ms: number) => {
+  const renderAtTime = useCallback(async (ms: number, useStillQuality = true) => {
     const renderer = rendererRef.current;
     if (!renderer || !renderer.getProject()) return;
+    const proj = renderer.getProject();
+    if (useStillQuality && rafRef.current === null && proj) {
+      const stillDims = computePreviewDimensions(
+        proj,
+        getStillPreviewQuality(autoQualityRef.current === 'ultra_lite'),
+      );
+      previewDimsRef.current = stillDims;
+      renderer.setViewportSize(stillDims);
+      renderer.resize(stillDims.width, stillDims.height);
+    }
     const dims = previewDimsRef.current;
     await renderer.prepareFrame(ms);
     renderer.renderFrame(ms, dims ? { width: dims.width, height: dims.height } : undefined);
@@ -635,7 +661,11 @@ export function SimpleTemplateStudio({
       const summary = detectProjectMediaSlots(parsed, targetScene.linkedMedia);
 
       renderer.setProject(parsed);
-      const previewDims = applyPreviewDimsToRenderer(renderer, parsed, quality);
+      const previewDims = applyPreviewDimsToRenderer(
+        renderer,
+        parsed,
+        getStillPreviewQuality(quality === 'ultra_lite'),
+      );
 
       revokeAllObjectUrls();
       originalBlobsRef.current.clear();
@@ -1127,6 +1157,7 @@ export function SimpleTemplateStudio({
     playStartTimeMsRef.current = startAt;
     playStartWallRef.current = performance.now();
     lastFrameRenderWallRef.current = 0;
+    applyPreviewDimsToRenderer(rendererRef.current, project, autoQualityRef.current);
     setIsPlaying(true);
     rendererRef.current.setAudioMuted(muted);
     rendererRef.current.syncAudio(startAt, true);
@@ -1157,7 +1188,7 @@ export function SimpleTemplateStudio({
         const frameCostMs = performance.now() - t0;
 
         // Auto-adapt preview quality silently if device struggles to keep up
-        if (frameCostMs > 45) {
+        if (frameCostMs > 55) {
           slowFrameStreakRef.current += 1;
           if (slowFrameStreakRef.current >= 6) {
             slowFrameStreakRef.current = 0;
@@ -1723,6 +1754,21 @@ export function SimpleTemplateStudio({
                   {formatTimeSec(currentTimeRef.current)} / {formatTimeSec(totalMs)}
                 </span>
               </div>
+            </div>
+
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                color: '#4b5563',
+                lineHeight: 1.4,
+                marginTop: 4,
+              }}
+            >
+              {t(
+                'Pratinjau dioptimalkan agar lancar — hasil export MP4 dirender tajam hingga 1080p.',
+                'Preview is optimized for smooth playback — MP4 export renders sharp up to 1080p.',
+              )}
             </div>
           </section>
 

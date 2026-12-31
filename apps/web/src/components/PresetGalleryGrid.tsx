@@ -146,13 +146,14 @@ function GalleryCard({
           }
         }}
       >
-        {videoUrl ? (
+        {videoUrl && isActiveVideo ? (
           <video
             ref={videoRef}
             src={videoUrl}
             poster={item.posterDataUrl}
             className="sts-gal-video"
-            preload="metadata"
+            preload="auto"
+            autoPlay
             playsInline
             loop
             muted={!effectiveUnmuted}
@@ -164,15 +165,17 @@ function GalleryCard({
             ) : (
               <div className="sts-gal-empty-poster">AM</div>
             )}
-            <div className="sts-gal-hover-hint">
-              <span>{t('Belum ada video preview', 'No preview video yet')}</span>
-              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>
-                {t(
-                  'Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai',
-                  'Click the video icon below to attach a sample clip, or tap the card to open',
-                )}
-              </span>
-            </div>
+            {!videoUrl && (
+              <div className="sts-gal-hover-hint">
+                <span>{t('Belum ada video preview', 'No preview video yet')}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>
+                  {t(
+                    'Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai',
+                    'Click the video icon below to attach a sample clip, or tap the card to open',
+                  )}
+                </span>
+              </div>
+            )}
           </>
         )}
 
