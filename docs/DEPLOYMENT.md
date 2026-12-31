@@ -57,7 +57,12 @@ ALLOWED_ORIGINS = "https://<username>.github.io,http://localhost:5173"
 EXTRA_DOWNLOAD_HOSTS = ""
 ```
 
-- **CORS Enforcement**: origin di luar `ALLOWED_ORIGINS` ditolak dengan HTTP `403`.
+- **CORS Enforcement**: origin kosong maupun di luar `ALLOWED_ORIGINS` ditolak dengan HTTP `403` pada seluruh endpoint proxy (`/api/link-preview`, `/api/link-download`, `/api/resolve-social`).
+- **Rate Limiting & Edge Caching**: batas per IP (`30 req/menit` untuk resolve-social, `20 req/menit` untuk download), serta `caches.default` untuk katalog, preview, resolve-social, dan media.
+- **Catalog & Media Storage (Terpisah dari Repo GitHub)**:
+  - `schema.sql` untuk **Cloudflare D1** (`GET /api/catalog`, `GET /api/presets/:slug`).
+  - Media (`cover.webp`, `preview.mp4`) disimpan di **Cloudflare KV** (`MEDIA_KV`) atau **R2** (`MEDIA_BUCKET` — tinggal aktifkan di `wrangler.toml`) dan di-stream melalui `GET /media/<key>` dengan dukungan penuh **HTTP `206` byte-range** dan `Cache-Control: immutable`.
+  - Endpoint admin (`POST /api/admin/presets`, `DELETE /api/admin/presets/:slug`) dilindungi secret `ADMIN_API_KEY` (`wrangler secret put ADMIN_API_KEY`).
 - **Download Allowlist**: `/api/link-download` hanya mengizinkan Alight Motion Firebase Storage, Google Drive, GitHub, Dropbox, MediaFire, serta host tambahan di `EXTRA_DOWNLOAD_HOSTS`.
 - **Anti-SSRF**: memblokir loopback, IP privat/CGNAT/link-local/multicast, IPv4-mapped IPv6 (`::ffff:*`), serta format IP integer/hex/octal di setiap hop redirect (maks 6 hop).
 

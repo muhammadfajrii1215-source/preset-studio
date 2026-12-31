@@ -89,21 +89,125 @@ function getAllowedOrigins(env) {
     .filter(Boolean);
 }
 
-function isOriginAllowed(request, env) {
+function isOriginAllowed(request, env, requireOriginHeader = false) {
   const allowedList = getAllowedOrigins(env);
   if (!allowedList) return true;
   const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
-  if (!origin) return true;
+  if (!origin) return !requireOriginHeader;
   return allowedList.includes(origin);
+}
+
+// Per-isolate sliding-window rate limiter (defense-in-depth alongside Cloudflare WAF)
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const rateBuckets = new Map();
+
+function checkRateLimit(request, bucketName, maxRequests) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const now = Date.now();
+  const key = `${bucketName}:${ip}`;
+  let entry = rateBuckets.get(key);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS };
+    rateBuckets.set(key, entry);
+    if (rateBuckets.size > 2000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (now >= v.resetAt) rateBuckets.delete(k);
+      }
+    }
+    return { allowed: true, remaining: maxRequests - 1 };
+  }
+  entry.count += 1;
+  if (entry.count > maxRequests) {
+    return { allowed: false, remaining: 0, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, remaining: maxRequests - entry.count };
+}
+
+function timingSafeEqualStr(a, b) {
+  const enc = new TextEncoder();
+  const ba = enc.encode(String(a || ''));
+  const bb = enc.encode(String(b || ''));
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
+}
+
+function isAdminAuthorized(request, env) {
+  const expected = (env?.ADMIN_API_KEY || '').trim();
+  if (!expected) return { ok: false, status: 503, error: 'Admin API is not configured.' };
+  const auth = request.headers.get('Authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token || !timingSafeEqualStr(token, expected)) {
+    return { ok: false, status: 401, error: 'Unauthorized.' };
+  }
+  return { ok: true };
+}
+
+const MEDIA_KEY_RE = /^presets\/[a-z0-9_-]+\/(?:cover\.webp|cover\.jpg|preview\.mp4|preview\.av1\.mp4|scene\.xml)$/i;
+
+function guessMediaContentType(key) {
+  const lower = key.toLowerCase();
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.xml')) return 'application/xml; charset=utf-8';
+  return 'application/octet-stream';
+}
+
+function parseByteRange(rangeHeader, totalSize) {
+  if (!rangeHeader || !rangeHeader.startsWith('bytes=')) return null;
+  const spec = rangeHeader.slice(6).split(',')[0].trim();
+  const m = /^(\d*)-(\d*)$/.exec(spec);
+  if (!m) return null;
+  let start;
+  let end;
+  if (m[1] === '' && m[2] === '') return null;
+  if (m[1] === '') {
+    const suffix = Number.parseInt(m[2], 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(0, totalSize - suffix);
+    end = totalSize - 1;
+  } else {
+    start = Number.parseInt(m[1], 10);
+    end = m[2] === '' ? totalSize - 1 : Number.parseInt(m[2], 10);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalSize || end < start) {
+    return { invalid: true };
+  }
+  return { start, end: Math.min(end, totalSize - 1), invalid: false };
+}
+
+function mapCatalogRow(row, workerOrigin) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    creatorHandle: row.creator_handle,
+    tiktokUrl: row.tiktok_url || undefined,
+    sourceUrl: row.source_am_url,
+    sourceName: row.source_name,
+    aspectLabel: row.aspect_ratio,
+    photoSlotCount: Number(row.photo_slot_count),
+    durationMs: Number(row.duration_ms),
+    sceneCount: Number(row.scene_count),
+    hasAudio: Boolean(row.has_audio),
+    posterDataUrl: `${workerOrigin}/media/${row.cover_key}`,
+    previewVideoUrl: `${workerOrigin}/media/${row.preview_key}`,
+    createdAt: Number(row.created_at),
+    lastUsedAt: Number(row.updated_at),
+    isBuiltIn: true,
+    favorite: false,
+  };
 }
 
 function corsHeaders(request, env) {
   const allowedList = getAllowedOrigins(env);
   const origin = (request.headers.get('Origin') || '').trim().replace(/\/+$/, '');
   const headers = {
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Expose-Headers': 'Content-Length, Content-Disposition, X-Resolved-Url',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Content-Disposition, Accept-Ranges, X-Resolved-Url',
     Vary: 'Origin',
   };
   if (!allowedList) {
@@ -633,6 +737,7 @@ async function handleResolveSocial(rawUrl, request, env) {
             }
           }
           if (cJson && Array.isArray(cJson.comments) && cJson.comments.length > 0) {
+            const replyCandidates = [];
             for (const cm of cJson.comments) {
               const txt = typeof cm.text === 'string' ? cm.text : '';
               if (!txt) continue;
@@ -646,6 +751,40 @@ async function handleResolveSocial(rawUrl, request, env) {
                 sources.push({ source: 'creator_liked_comment', trustScore: 35, text: txt, authorHandle: u ? `@${u}` : undefined });
               } else {
                 sources.push({ source: 'viewer_comment', trustScore: 10, text: txt, authorHandle: u ? `@${u}` : undefined });
+              }
+              if (cm.cid && Number(cm.reply_comment_total || 0) > 0 && (isCreator || /preset|link|5mb|xml|mana|bagi/i.test(txt))) {
+                replyCandidates.push({ cid: String(cm.cid), isCreator });
+              }
+            }
+            // Fallback: inspect up to 4 comment reply threads when top-level comments have no preset link
+            const hasTopLevelPreset = sources.some((s) => extractPresetUrlsFromRawText(s.text).length > 0);
+            if (!hasTopLevelPreset && replyCandidates.length > 0) {
+              replyCandidates.sort((a, b) => Number(b.isCreator) - Number(a.isCreator));
+              for (const rc of replyCandidates.slice(0, 4)) {
+                try {
+                  const rResp = await fetch(
+                    `https://www.tiktok.com/api/comment/list/reply/?aid=1988&item_id=${vidMatch[1]}&comment_id=${encodeURIComponent(rc.cid)}&count=20&cursor=0`,
+                    { headers: cHeaders },
+                  );
+                  const rText = await rResp.text();
+                  if (!rText.trim().startsWith('{')) continue;
+                  const rJson = JSON.parse(rText);
+                  for (const rm of Array.isArray(rJson?.comments) ? rJson.comments : []) {
+                    const rt = typeof rm.text === 'string' ? rm.text : '';
+                    if (!rt) continue;
+                    const ru = (rm.user?.unique_id ?? '').toLowerCase();
+                    const rIsCreator = Boolean(creatorUid && ru && ru === creatorUid);
+                    sources.push({
+                      source: rIsCreator ? 'creator_comment' : 'viewer_comment',
+                      trustScore: rIsCreator ? 88 : 12,
+                      text: rt,
+                      authorHandle: ru ? `@${ru}` : undefined,
+                    });
+                  }
+                  if (sources.some((s) => extractPresetUrlsFromRawText(s.text).length > 0)) break;
+                } catch {
+                  // Ignore single reply thread error
+                }
               }
             }
           } else {
@@ -755,9 +894,265 @@ async function handleResolveSocial(rawUrl, request, env) {
   }
 }
 
+async function handleMediaRequest(key, request, env, ctx) {
+  if (!MEDIA_KEY_RE.test(key)) {
+    return jsonResponse({ error: 'Invalid media key.' }, 400, request, env);
+  }
+  const contentType = guessMediaContentType(key);
+  const baseHeaders = {
+    'Content-Type': contentType,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges, ETag',
+  };
+
+  // Prefer R2 bucket when bound (future 10 GB $0 egress scale path)
+  if (env?.MEDIA_BUCKET) {
+    const rangeHeader = request.headers.get('Range');
+    const obj = await env.MEDIA_BUCKET.get(key, rangeHeader ? { range: request.headers } : undefined);
+    if (!obj) return jsonResponse({ error: 'Media not found.' }, 404, request, env);
+    const headers = new Headers(baseHeaders);
+    headers.set('ETag', obj.httpEtag || `"${key}"`);
+    if (request.method === 'HEAD') {
+      headers.set('Content-Length', String(obj.size));
+      return new Response(null, { status: 200, headers });
+    }
+    if (rangeHeader && obj.range && 'offset' in obj.range && 'length' in obj.range) {
+      const start = obj.range.offset;
+      const end = start + obj.range.length - 1;
+      headers.set('Content-Range', `bytes ${start}-${end}/${obj.size}`);
+      headers.set('Content-Length', String(obj.range.length));
+      return new Response(obj.body, { status: 206, headers });
+    }
+    headers.set('Content-Length', String(obj.size));
+    return new Response(obj.body, { status: 200, headers });
+  }
+
+  if (!env?.MEDIA_KV) {
+    return jsonResponse({ error: 'Media storage is not bound.' }, 503, request, env);
+  }
+
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheReq = new Request(new URL(request.url).origin + `/media/${key}`, { method: 'GET' });
+  let fullBuf = null;
+  if (cache) {
+    const cached = await cache.match(cacheReq);
+    if (cached) {
+      fullBuf = await cached.arrayBuffer();
+    }
+  }
+  if (!fullBuf) {
+    fullBuf = await env.MEDIA_KV.get(key, 'arrayBuffer');
+    if (!fullBuf) return jsonResponse({ error: 'Media not found.' }, 404, request, env);
+    if (cache && ctx && fullBuf.byteLength <= 10 * 1024 * 1024) {
+      ctx.waitUntil(
+        cache.put(
+          cacheReq,
+          new Response(fullBuf.slice(0), {
+            status: 200,
+            headers: { ...baseHeaders, 'Content-Length': String(fullBuf.byteLength) },
+          }),
+        ),
+      );
+    }
+  }
+
+  const totalSize = fullBuf.byteLength;
+  const headers = new Headers(baseHeaders);
+  headers.set('ETag', `"kv-${totalSize}"`);
+
+  if (request.method === 'HEAD') {
+    headers.set('Content-Length', String(totalSize));
+    return new Response(null, { status: 200, headers });
+  }
+
+  const parsedRange = parseByteRange(request.headers.get('Range'), totalSize);
+  if (parsedRange?.invalid) {
+    headers.set('Content-Range', `bytes */${totalSize}`);
+    return new Response(null, { status: 416, headers });
+  }
+  if (parsedRange) {
+    const slice = fullBuf.slice(parsedRange.start, parsedRange.end + 1);
+    headers.set('Content-Range', `bytes ${parsedRange.start}-${parsedRange.end}/${totalSize}`);
+    headers.set('Content-Length', String(slice.byteLength));
+    return new Response(slice, { status: 206, headers });
+  }
+
+  headers.set('Content-Length', String(totalSize));
+  return new Response(fullBuf, { status: 200, headers });
+}
+
+async function handleCatalogRequest(reqUrl, request, env, ctx) {
+  if (!env?.DB) {
+    return jsonResponse({ error: 'Catalog database is not bound.' }, 503, request, env);
+  }
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = new Request(reqUrl.toString(), { method: 'GET' });
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+
+  const page = Math.max(1, Number.parseInt(reqUrl.searchParams.get('page') || '1', 10) || 1);
+  const limit = Math.min(60, Math.max(1, Number.parseInt(reqUrl.searchParams.get('limit') || '24', 10) || 24));
+  const offset = (page - 1) * limit;
+  const ratio = (reqUrl.searchParams.get('ratio') || 'all').trim();
+  const photos = (reqUrl.searchParams.get('photos') || 'all').trim();
+  const q = (reqUrl.searchParams.get('q') || '').trim().toLowerCase();
+
+  const where = ['status = ?', 'has_audio = 1'];
+  const binds = ['published'];
+  if (ratio === '9:16' || ratio === '1:1') {
+    where.push('aspect_ratio = ?');
+    binds.push(ratio);
+  }
+  if (photos === '1') {
+    where.push('photo_slot_count = 1');
+  } else if (photos === '2-3') {
+    where.push('photo_slot_count BETWEEN 2 AND 3');
+  } else if (photos === '4+') {
+    where.push('photo_slot_count >= 4');
+  }
+  if (q) {
+    where.push('(LOWER(title) LIKE ? OR LOWER(creator_handle) LIKE ?)');
+    binds.push(`%${q}%`, `%${q}%`);
+  }
+
+  const whereSql = where.join(' AND ');
+  const countRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM presets WHERE ${whereSql}`)
+    .bind(...binds)
+    .first();
+  const total = Number(countRow?.cnt || 0);
+
+  const rowsRes = await env.DB.prepare(
+    `SELECT * FROM presets WHERE ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(...binds, limit, offset)
+    .all();
+
+  const workerOrigin = reqUrl.origin;
+  const items = (rowsRes?.results || []).map((row) => mapCatalogRow(row, workerOrigin));
+  const resp = new Response(
+    JSON.stringify({ items, page, limit, total, hasMore: offset + items.length < total }),
+    {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=60, s-maxage=120',
+        'Access-Control-Allow-Origin': '*',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    },
+  );
+  if (cache && ctx) {
+    ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  }
+  return resp;
+}
+
 export default {
-  async fetch(request, env) {
-    if (!isOriginAllowed(request, env)) {
+  async fetch(request, env, ctx) {
+    const reqUrl = new URL(request.url);
+    const path = reqUrl.pathname;
+
+    if (request.method === 'OPTIONS') {
+      if (!isOriginAllowed(request, env, false)) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+    }
+
+    // Public health check
+    if (path === '/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return jsonResponse({ ok: true, service: 'preset-studio-api', hasDb: Boolean(env?.DB), hasMedia: Boolean(env?.MEDIA_BUCKET || env?.MEDIA_KV) }, 200, request, env);
+    }
+
+    // Public CDN-cached media delivery (supports <img>, <video>, and HTTP 206 byte ranges)
+    if (path.startsWith('/media/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      return await handleMediaRequest(decodeURIComponent(path.slice('/media/'.length)), request, env, ctx);
+    }
+
+    // Public paginated catalog API
+    if (path === '/api/catalog' && request.method === 'GET') {
+      return await handleCatalogRequest(reqUrl, request, env, ctx);
+    }
+
+    // Public single preset detail API
+    if (path.startsWith('/api/presets/') && request.method === 'GET') {
+      if (!env?.DB) return jsonResponse({ error: 'Database not bound.' }, 503, request, env);
+      const slug = path.slice('/api/presets/'.length).replace(/[^a-z0-9_-]/gi, '');
+      if (!slug) return jsonResponse({ error: 'Invalid slug.' }, 400, request, env);
+      const row = await env.DB.prepare('SELECT * FROM presets WHERE slug = ? AND status = ?')
+        .bind(slug, 'published')
+        .first();
+      if (!row) return jsonResponse({ error: 'Preset not found.' }, 404, request, env);
+      return jsonResponse(mapCatalogRow(row, reqUrl.origin), 200, request, env);
+    }
+
+    // Secret-protected Admin API (publish / instant takedown)
+    if (path.startsWith('/api/admin/presets')) {
+      const auth = isAdminAuthorized(request, env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status, request, env);
+      if (!env?.DB) return jsonResponse({ error: 'Database not bound.' }, 503, request, env);
+
+      if (request.method === 'POST' && path === '/api/admin/presets') {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return jsonResponse({ error: 'Invalid JSON body.' }, 400, request, env);
+        }
+        const slug = String(body.slug || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (!slug || !body.title || !body.sourceAmUrl) {
+          return jsonResponse({ error: 'slug, title, and sourceAmUrl are required.' }, 400, request, env);
+        }
+        const now = Date.now();
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO presets (
+            id, slug, title, creator_handle, tiktok_url, source_am_url, source_name,
+            aspect_ratio, photo_slot_count, duration_ms, scene_count, has_audio,
+            cover_key, preview_key, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+          .bind(
+            `catalog::${slug}`,
+            slug,
+            String(body.title).slice(0, 120),
+            String(body.creatorHandle || '').slice(0, 64),
+            body.tiktokUrl ? String(body.tiktokUrl).slice(0, 512) : null,
+            String(body.sourceAmUrl).slice(0, 512),
+            String(body.sourceName || `${slug}.amproj`).slice(0, 120),
+            body.aspectLabel === '1:1' ? '1:1' : '9:16',
+            Math.max(0, Number(body.photoSlotCount || 0)),
+            Math.max(0, Number(body.durationMs || 0)),
+            Math.max(1, Number(body.sceneCount || 1)),
+            body.hasAudio === false ? 0 : 1,
+            `presets/${slug}/cover.webp`,
+            `presets/${slug}/preview.mp4`,
+            body.status === 'draft' ? 'draft' : 'published',
+            Number(body.createdAt || now),
+            now,
+          )
+          .run();
+        return jsonResponse({ ok: true, slug }, 200, request, env);
+      }
+
+      if (request.method === 'DELETE' && path.startsWith('/api/admin/presets/')) {
+        const slug = path.slice('/api/admin/presets/'.length).replace(/[^a-z0-9_-]/gi, '');
+        if (!slug) return jsonResponse({ error: 'Invalid slug.' }, 400, request, env);
+        await env.DB.prepare('UPDATE presets SET status = ?, updated_at = ? WHERE slug = ?')
+          .bind('removed', Date.now(), slug)
+          .run();
+        return jsonResponse({ ok: true, slug, status: 'removed' }, 200, request, env);
+      }
+      return jsonResponse({ error: 'Method not allowed.' }, 405, request, env);
+    }
+
+    // Strict Origin enforcement on all proxy endpoints (closes open-proxy bypass!)
+    if (!isOriginAllowed(request, env, true)) {
       return new Response(JSON.stringify({ error: 'Origin not allowed.' }), {
         status: 403,
         headers: {
@@ -768,21 +1163,37 @@ export default {
       });
     }
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-    }
     if (request.method !== 'GET') {
       return jsonResponse({ error: 'Method not allowed.' }, 405, request, env);
     }
 
-    const reqUrl = new URL(request.url);
-    if (reqUrl.pathname === '/health') {
-      return jsonResponse({ ok: true, service: 'preset-studio-link-proxy' }, 200, request, env);
-    }
-
     const rawUrl = reqUrl.searchParams.get('url');
-    if (reqUrl.pathname === '/api/resolve-social') {
-      return await handleResolveSocial(rawUrl, request, env);
+    if (path === '/api/resolve-social') {
+      const rl = checkRateLimit(request, 'resolve', 30);
+      if (!rl.allowed) {
+        return new Response(JSON.stringify({ error: 'Rate limit exceeded. Try again shortly.' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(rl.retryAfterSec), ...corsHeaders(request, env) },
+        });
+      }
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey = new Request(reqUrl.toString(), { method: 'GET' });
+      if (cache) {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const clone = new Response(hit.body, hit);
+          const ch = corsHeaders(request, env);
+          for (const [k, v] of Object.entries(ch)) clone.headers.set(k, v);
+          return clone;
+        }
+      }
+      const res = await handleResolveSocial(rawUrl, request, env);
+      if (cache && ctx && res.status === 200) {
+        const cacheCopy = res.clone();
+        cacheCopy.headers.set('Cache-Control', 'public, max-age=900');
+        ctx.waitUntil(cache.put(cacheKey, cacheCopy));
+      }
+      return res;
     }
 
     const target = parseTarget(rawUrl);
@@ -790,9 +1201,20 @@ export default {
       return jsonResponse({ error: 'Invalid or disallowed URL.' }, 400, request, env);
     }
 
-    if (reqUrl.pathname === '/api/link-preview') {
+    if (path === '/api/link-preview') {
       if (!isAlightSharePage(target)) {
         return jsonResponse({ error: 'Invalid Alight Motion share link.' }, 400, request, env);
+      }
+      const cache = typeof caches !== 'undefined' ? caches.default : null;
+      const cacheKey = new Request(reqUrl.toString(), { method: 'GET' });
+      if (cache) {
+        const hit = await cache.match(cacheKey);
+        if (hit) {
+          const clone = new Response(hit.body, hit);
+          const ch = corsHeaders(request, env);
+          for (const [k, v] of Object.entries(ch)) clone.headers.set(k, v);
+          return clone;
+        }
       }
       try {
         const { response, finalUrl } = await fetchSafe(target, isAlightSharePage);
@@ -807,13 +1229,26 @@ export default {
         if (!preview) {
           return jsonResponse({ error: 'Preview metadata not found.' }, 404, request, env);
         }
-        return jsonResponse(preview, 200, request, env);
+        const res = jsonResponse(preview, 200, request, env);
+        if (cache && ctx) {
+          const cacheCopy = res.clone();
+          cacheCopy.headers.set('Cache-Control', 'public, max-age=600');
+          ctx.waitUntil(cache.put(cacheKey, cacheCopy));
+        }
+        return res;
       } catch (err) {
         return jsonResponse({ error: err?.message || 'Preview lookup failed.' }, 502, request, env);
       }
     }
 
-    if (reqUrl.pathname === '/api/link-download') {
+    if (path === '/api/link-download') {
+      const rl = checkRateLimit(request, 'download', 20);
+      if (!rl.allowed) {
+        return new Response(JSON.stringify({ error: 'Rate limit exceeded. Try again shortly.' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': String(rl.retryAfterSec), ...corsHeaders(request, env) },
+        });
+      }
       const alight = isAlightShareUrl(target);
       try {
         let downloadTarget = target;

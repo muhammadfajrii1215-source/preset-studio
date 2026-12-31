@@ -131,6 +131,67 @@ export async function getGalleryPreset(id: string): Promise<GalleryPresetRecord 
   });
 }
 
+const MAX_CACHED_PACKAGES = 12;
+const MAX_CACHED_PACKAGE_BYTES = 120 * 1024 * 1024; // 120 MiB
+
+/**
+ * Pure LRU eviction helper: strips `packageBytes` from the oldest `lastUsedAt` records
+ * once cached package count or total bytes exceed browser-safe limits.
+ * Preserves metadata, posters, and favorite flags.
+ */
+export function selectIdsForPackageEviction(
+  items: GalleryPresetRecord[],
+  maxPackages = MAX_CACHED_PACKAGES,
+  maxTotalBytes = MAX_CACHED_PACKAGE_BYTES,
+): string[] {
+  const withBytes = items
+    .filter((i) => i.packageBytes && i.packageBytes.byteLength > 0)
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+
+  const evictIds: string[] = [];
+  let runningBytes = 0;
+  for (let idx = 0; idx < withBytes.length; idx++) {
+    const rec = withBytes[idx]!;
+    const size = rec.packageBytes!.byteLength;
+    if (idx < maxPackages && runningBytes + size <= maxTotalBytes) {
+      runningBytes += size;
+    } else {
+      evictIds.push(rec.id);
+    }
+  }
+  return evictIds;
+}
+
+async function enforceGalleryPackageCacheLimit(
+  maxPackages = MAX_CACHED_PACKAGES,
+  maxTotalBytes = MAX_CACHED_PACKAGE_BYTES,
+): Promise<void> {
+  const all = await listGalleryPresets();
+  const evictIds = selectIdsForPackageEviction(all, maxPackages, maxTotalBytes);
+  if (evictIds.length === 0) return;
+
+  const db = await openGalleryDb();
+  for (const id of evictIds) {
+    const mem = memoryFallback.get(id);
+    if (mem) {
+      memoryFallback.set(id, { ...mem, packageBytes: undefined });
+    }
+    if (!db) continue;
+    const target = all.find((x) => x.id === id);
+    if (!target) continue;
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put({ ...target, packageBytes: undefined });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+}
+
 export async function upsertGalleryPreset(
   incoming: Omit<GalleryPresetRecord, 'createdAt' | 'favorite'> & {
     favorite?: boolean;
@@ -154,13 +215,18 @@ export async function upsertGalleryPreset(
 
   memoryFallback.set(merged.id, merged);
   const db = await openGalleryDb();
-  if (!db) return merged;
+  if (!db) {
+    await enforceGalleryPackageCacheLimit();
+    return merged;
+  }
 
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).put(merged);
-      tx.oncomplete = () => resolve(merged);
+      tx.oncomplete = () => {
+        void enforceGalleryPackageCacheLimit().finally(() => resolve(merged));
+      };
       tx.onerror = () => resolve(merged);
     } catch {
       resolve(merged);

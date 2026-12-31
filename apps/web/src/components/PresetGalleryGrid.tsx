@@ -17,6 +17,9 @@ import {
 
 export interface PresetGalleryGridProps {
   items: GalleryPresetRecord[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   onOpenPreset: (item: GalleryPresetRecord) => void;
   onToggleFavorite: (id: string) => void;
   onDeletePreset: (id: string) => void;
@@ -318,6 +321,9 @@ function GalleryCard({
 
 export function PresetGalleryGrid({
   items,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
   onOpenPreset,
   onToggleFavorite,
   onDeletePreset,
@@ -455,35 +461,51 @@ export function PresetGalleryGrid({
           {t('Tidak ada preset yang cocok dengan filter ini.', 'No presets match these filters.')}
         </div>
       ) : (
-        <div className="sts-gallery-grid">
-          {filtered.map((item) => (
-            <GalleryCard
-              key={item.id}
-              item={item}
-              isActiveVideo={activeVideoId === item.id}
-              soundEnabled={soundEnabled}
-              autoplayBlocked={autoplayBlocked}
-              onRequestPlay={(id) => setActiveVideoId(id)}
-              onRequestPause={(id) => {
-                setActiveVideoId((curr) => (curr === id ? null : curr));
-              }}
-              onToggleGlobalSound={(id) => {
-                setActiveVideoId(id);
-                if (autoplayBlocked) {
-                  setAutoplayBlocked(false);
-                  setSoundEnabled(true);
-                } else {
-                  setSoundEnabled((prev) => !prev);
-                }
-              }}
-              onAutoplayBlocked={() => setAutoplayBlocked(true)}
-              onOpen={onOpenPreset}
-              onToggleFavorite={onToggleFavorite}
-              onDelete={onDeletePreset}
-              onAttachPreviewVideo={onAttachPreviewVideo}
-            />
-          ))}
-        </div>
+        <>
+          <div className="sts-gallery-grid">
+            {filtered.map((item) => (
+              <GalleryCard
+                key={item.id}
+                item={item}
+                isActiveVideo={activeVideoId === item.id}
+                soundEnabled={soundEnabled}
+                autoplayBlocked={autoplayBlocked}
+                onRequestPlay={(id) => setActiveVideoId(id)}
+                onRequestPause={(id) => {
+                  setActiveVideoId((curr) => (curr === id ? null : curr));
+                }}
+                onToggleGlobalSound={(id) => {
+                  setActiveVideoId(id);
+                  if (autoplayBlocked) {
+                    setAutoplayBlocked(false);
+                    setSoundEnabled(true);
+                  } else {
+                    setSoundEnabled((prev) => !prev);
+                  }
+                }}
+                onAutoplayBlocked={() => setAutoplayBlocked(true)}
+                onOpen={onOpenPreset}
+                onToggleFavorite={onToggleFavorite}
+                onDelete={onDeletePreset}
+                onAttachPreviewVideo={onAttachPreviewVideo}
+              />
+            ))}
+          </div>
+          {hasMore && onLoadMore && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 18 }}>
+              <button
+                type="button"
+                className="sts-btn sts-btn-lg"
+                disabled={loadingMore}
+                onClick={onLoadMore}
+              >
+                {loadingMore
+                  ? t('Memuat preset…', 'Loading presets…')
+                  : t('Muat Lebih Banyak', 'Load More')}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

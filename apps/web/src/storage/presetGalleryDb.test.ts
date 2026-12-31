@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGalleryPresetId,
   filterAndSortGalleryPresets,
+  selectIdsForPackageEviction,
   type GalleryPresetRecord,
 } from './presetGalleryDb.js';
 
@@ -56,5 +57,16 @@ describe('presetGalleryDb helpers', () => {
     expect(filterAndSortGalleryPresets(items, { photoBucket: '4+' }).map((i) => i.id)).toEqual(['c']);
     expect(filterAndSortGalleryPresets(items, { onlyFavorites: true }).map((i) => i.id)).toEqual(['b']);
     expect(filterAndSortGalleryPresets(items, { query: 'chisato' }).map((i) => i.id)).toEqual(['a']);
+  });
+
+  it('evicts oldest cached packageBytes via LRU when count or total byte limits are exceeded', () => {
+    const items: GalleryPresetRecord[] = [
+      makeRecord({ id: 'newest', lastUsedAt: 300, packageBytes: new Uint8Array(60).buffer }),
+      makeRecord({ id: 'middle', lastUsedAt: 200, packageBytes: new Uint8Array(60).buffer }),
+      makeRecord({ id: 'oldest', lastUsedAt: 100, packageBytes: new Uint8Array(60).buffer }),
+      makeRecord({ id: 'no-bytes', lastUsedAt: 50 }),
+    ];
+    expect(selectIdsForPackageEviction(items, 2, 1000)).toEqual(['oldest']);
+    expect(selectIdsForPackageEviction(items, 10, 100)).toEqual(['middle', 'oldest']);
   });
 });

@@ -12,7 +12,7 @@ Edit preset video **Alight Motion** langsung dari browser — pilih dari galeri 
 
 ## Fitur Utama
 
-- **Galeri Preset Siap Pakai**: langsung pilih dari koleksi preset di halaman utama lengkap dengan preview video & rasio (`9:16` / `1:1`) — tidak perlu cari link dulu.
+- **Galeri Preset Siap Pakai**: langsung pilih dari katalog server (`Cloudflare Worker + D1 + KV/R2`) lengkap dengan preview video & rasio (`9:16` / `1:1`) — repo GitHub tetap 100% bersih tanpa file `.mp4`!
 - **Tempel Link atau Upload File**: dukung link video TikTok/YouTube yang ada presetnya, link Alight Motion, Google Drive, atau file `.xml` / `.amproj` / `.zip`.
 - **Ganti Foto Anti-Gepeng**: foto otomatis disesuaikan rasio slot dan bisa di-crop sesuka hati.
 - **2 Mode yang Saling Tersambung**:
@@ -66,7 +66,10 @@ npm run build       # Build produksi (output di apps/web/dist)
 ```
 
 ### 6. Deploy ke Hosting Statis (Opsional)
-Untuk hosting statis seperti GitHub Pages atau Vercel, isi variabel environment `VITE_LINK_PROXY_URL` mengarah ke proxy CORS agar fitur link TikTok/Alight Motion tetap bekerja. Panduan lengkap ada di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Repo open-source ini sengaja **tidak menyimpan file video `.mp4` maupun paket preset kreator**. Untuk deployment produksi online:
+- Set variabel environment `VITE_LINK_PROXY_URL` ke URL Cloudflare Worker kamu (`VITE_CATALOG_API_URL` opsional jika dipisah dari proxy).
+- Worker melayani `/api/catalog` (Cloudflare D1), `/media/*` (KV atau R2 dengan HTTP `206` byte-range), `/api/resolve-social`, `/api/link-preview`, dan `/api/link-download`.
+- Panduan lengkap arsitektur, skema D1, dan hardening keamanan ada di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ---
 
@@ -82,6 +85,6 @@ Untuk hosting statis seperti GitHub Pages atau Vercel, isi variabel environment 
 
 Mesin dasar pembaca file XML dan compositor WebGL 2 diadaptasi dari proyek open-source **Overshoot (Web Motion)** dan pemetaan paket dari **AbsentMotion** (Apache-2.0).
 
-Pengembangan di **Preset Studio** ini menambahkan Mode Simpel, **Galeri Preset bawaan** dengan preview video, sambungan state otomatis antara Mode Simpel ↔ Editor Teknis, pilihan bahasa Indonesia/Inggris, desain ulang tema Editor Teknis, pembaca link TikTok/YouTube, cadangan export WebM, serta tampilan responsif mobile.
+Pengembangan di **Preset Studio** ini menambahkan Mode Simpel, backend katalog & media terpisah (Cloudflare Worker + D1 + KV/R2-ready), sambungan state otomatis antara Mode Simpel ↔ Editor Teknis, pilihan bahasa Indonesia/Inggris, desain ulang tema Editor Teknis, pembaca link TikTok/YouTube (termasuk balasan komentar), cadangan export WebM, serta tampilan responsif mobile.
 
 Kode dilisensikan di bawah [MIT License](LICENSE).

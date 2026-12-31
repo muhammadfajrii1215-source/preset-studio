@@ -90,8 +90,9 @@ import {
   type GalleryPresetRecord,
 } from '../storage/presetGalleryDb.js';
 import {
-  findBuiltInPresetBySourceUrl,
-  mergeWithBuiltInPresets,
+  fetchServerCatalog,
+  findCatalogPresetBySourceUrl,
+  mergeWithCatalogPresets,
 } from '../storage/builtInPresets.js';
 import '../simple-studio.css';
 
@@ -320,6 +321,12 @@ export function SimpleTemplateStudio({
   const [exportProgress, setExportProgress] = useState<Mp4ExportProgress | null>(null);
   const [exportDoneNote, setExportDoneNote] = useState('');
   const [galleryItems, setGalleryItems] = useState<GalleryPresetRecord[]>([]);
+  const [catalogItems, setCatalogItems] = useState<GalleryPresetRecord[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogHasMore, setCatalogHasMore] = useState(false);
+  const [catalogLoadingMore, setCatalogLoadingMore] = useState(false);
+  const catalogItemsRef = useRef<GalleryPresetRecord[]>([]);
+  catalogItemsRef.current = catalogItems;
 
   const customBannedTerms = useMemo(
     () => parseCustomBannedTerms(customBannedInput),
@@ -435,15 +442,53 @@ export function SimpleTemplateStudio({
     revokeAllObjectUrls();
   }, [stopPlayback, revokeAllObjectUrls]);
 
-  const refreshGallery = useCallback(async () => {
+  const refreshGallery = useCallback(async (overrideCatalog?: GalleryPresetRecord[]) => {
     const items = await listGalleryPresets();
-    setGalleryItems(mergeWithBuiltInPresets(items));
+    setGalleryItems(mergeWithCatalogPresets(overrideCatalog ?? catalogItemsRef.current, items));
   }, []);
+
+  const loadMoreCatalog = useCallback(async () => {
+    if (catalogLoadingMore || !catalogHasMore) return;
+    setCatalogLoadingMore(true);
+    try {
+      const nextPage = catalogPage + 1;
+      const res = await fetchServerCatalog({ page: nextPage, limit: 24 });
+      if (res.items.length > 0) {
+        const mergedCatalog = [...catalogItemsRef.current];
+        const seen = new Set(mergedCatalog.map((c) => c.id));
+        for (const item of res.items) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            mergedCatalog.push(item);
+          }
+        }
+        catalogItemsRef.current = mergedCatalog;
+        setCatalogItems(mergedCatalog);
+        setCatalogPage(nextPage);
+        setCatalogHasMore(res.hasMore);
+        await refreshGallery(mergedCatalog);
+      } else {
+        setCatalogHasMore(false);
+      }
+    } finally {
+      setCatalogLoadingMore(false);
+    }
+  }, [catalogHasMore, catalogLoadingMore, catalogPage, refreshGallery]);
 
   useEffect(() => {
     document.documentElement.classList.add('sts-scroll-mode');
     void refreshGallery();
+    const ctrl = new AbortController();
+    void fetchServerCatalog({ page: 1, limit: 24 }, { signal: ctrl.signal }).then((res) => {
+      if (ctrl.signal.aborted) return;
+      catalogItemsRef.current = res.items;
+      setCatalogItems(res.items);
+      setCatalogPage(1);
+      setCatalogHasMore(res.hasMore);
+      void refreshGallery(res.items);
+    });
     return () => {
+      ctrl.abort();
       document.documentElement.classList.remove('sts-scroll-mode');
       disposeRenderer();
     };
@@ -730,7 +775,10 @@ export function SimpleTemplateStudio({
             (parsed.scene.width || 1080) / Math.max(1, parsed.scene.height || 1920),
           );
           const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
-          const matchedBuiltIn = findBuiltInPresetBySourceUrl(srcMeta.sourceUrl);
+          const matchedBuiltIn = findCatalogPresetBySourceUrl(
+            catalogItemsRef.current,
+            srcMeta.sourceUrl,
+          );
           const galleryId =
             matchedBuiltIn?.id ??
             buildGalleryPresetId({
@@ -1642,6 +1690,9 @@ export function SimpleTemplateStudio({
 
           <PresetGalleryGrid
             items={galleryItems}
+            hasMore={catalogHasMore}
+            loadingMore={catalogLoadingMore}
+            onLoadMore={() => void loadMoreCatalog()}
             onOpenPreset={(item) => void handleOpenFromGallery(item)}
             onToggleFavorite={(id) => {
               const target = galleryItems.find((g) => g.id === id);
