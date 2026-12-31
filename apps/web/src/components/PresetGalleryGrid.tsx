@@ -4,8 +4,10 @@ import {
   formatDurationClock,
   formatLikeCount,
   selectAmbientAutoplayIds,
+  splitGalleryByPlayableVideo,
 } from './galleryPlayback.js';
 import {
+  CloseIcon,
   FilmIcon,
   HeartIcon,
   ImageIcon,
@@ -456,15 +458,20 @@ export function PresetGalleryGrid({
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
 
+  const { videoItems, recentNoVideoItems } = useMemo(
+    () => splitGalleryByPlayableVideo(items),
+    [items],
+  );
+
   const filtered = useMemo(
     () =>
-      filterAndSortGalleryPresets(items, {
+      filterAndSortGalleryPresets(videoItems, {
         query,
         aspect,
         photoBucket,
         onlyFavorites,
       }),
-    [items, query, aspect, photoBucket, onlyFavorites],
+    [videoItems, query, aspect, photoBucket, onlyFavorites],
   );
 
   const playableIdsRef = useRef<Set<string>>(new Set());
@@ -821,6 +828,57 @@ export function PresetGalleryGrid({
             </div>
           )}
         </>
+      )}
+
+      {recentNoVideoItems.length > 0 && (
+        <div className="sts-recent-strip">
+          <div className="sts-recent-label">
+            {t('Baru Dibuka', 'Recently Opened')} ({recentNoVideoItems.length})
+          </div>
+          <div className="sts-recent-chips">
+            {recentNoVideoItems.map((recent) => (
+              <div
+                key={recent.id}
+                className="sts-recent-chip"
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenPreset(recent)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenPreset(recent);
+                  }
+                }}
+              >
+                {recent.posterDataUrl ? (
+                  <img
+                    src={recent.posterDataUrl}
+                    alt={recent.title}
+                    className="sts-recent-thumb"
+                    loading="lazy"
+                  />
+                ) : (
+                  <span className="sts-recent-thumb sts-recent-thumb-empty">AM</span>
+                )}
+                <span className="sts-recent-title" title={recent.title}>
+                  {recent.title}
+                </span>
+                <button
+                  type="button"
+                  className="sts-recent-del"
+                  title={t('Hapus dari riwayat', 'Remove from recent')}
+                  aria-label={t('Hapus dari riwayat', 'Remove from recent')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeletePreset(recent.id);
+                  }}
+                >
+                  <CloseIcon size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </section>
   );

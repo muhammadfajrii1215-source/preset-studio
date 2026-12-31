@@ -95,6 +95,7 @@ import {
   setSavedLikedPresetId,
   toggleServerPresetLike,
 } from '../storage/builtInPresets.js';
+import { buildStudioHash, parseStudioHash } from '../routing/studioRoute.js';
 import '../simple-studio.css';
 
 export interface SimpleTemplateStudioProps {
@@ -281,6 +282,10 @@ export function SimpleTemplateStudio({
 
   // Studio state (null = Landing screen, non-null = Studio workspace)
   const [unpackedPkg, setUnpackedPkg] = useState<UnpackedProjectPackage | null>(null);
+  const unpackedPkgRef = useRef<UnpackedProjectPackage | null>(null);
+  unpackedPkgRef.current = unpackedPkg;
+  const activePresetSlugRef = useRef<string | null>(null);
+  const handleOpenFromGalleryRef = useRef<((item: GalleryPresetRecord) => Promise<void>) | null>(null);
   const [activeSceneIdx, setActiveSceneIdx] = useState(0);
   const [project, setProject] = useState<AmProject | null>(null);
   const autoQualityRef = useRef<PreviewQuality>(detectInitialAutoPreviewQuality());
@@ -488,6 +493,17 @@ export function SimpleTemplateStudio({
       setCatalogPage(1);
       setCatalogHasMore(res.hasMore);
       void refreshGallery(res.items);
+
+      // Deep-link hydration for shareable `#/p/<slug>` URLs
+      const initialRoute = parseStudioHash(window.location.hash, window.location.search);
+      if (initialRoute.kind === 'preset' && initialRoute.slug && !unpackedPkgRef.current) {
+        const match = res.items.find(
+          (c) => (c.slug || '').toLowerCase() === initialRoute.slug || c.id === `catalog::${initialRoute.slug}`,
+        );
+        if (match && handleOpenFromGalleryRef.current) {
+          void handleOpenFromGalleryRef.current(match);
+        }
+      }
     });
     return () => {
       ctrl.abort();
@@ -769,17 +785,30 @@ export function SimpleTemplateStudio({
       await renderer.prepareFrame(initialMs);
       renderer.renderFrame(initialMs, { width: previewDims.width, height: previewDims.height });
 
+      const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
+      const matchedBuiltIn = findCatalogPresetBySourceUrl(
+        catalogItemsRef.current,
+        srcMeta.sourceUrl,
+      );
+      const presetSlug =
+        matchedBuiltIn?.slug ||
+        (matchedBuiltIn?.id?.startsWith('catalog::')
+          ? matchedBuiltIn.id.slice('catalog::'.length)
+          : undefined);
+      activePresetSlugRef.current = presetSlug ?? null;
+      if (typeof window !== 'undefined') {
+        const targetHash = buildStudioHash({ kind: 'preset', slug: presetSlug });
+        if (window.location.hash !== targetHash) {
+          window.history.pushState({ view: 'preset', slug: presetSlug }, '', targetHash);
+        }
+      }
+
       // Auto-save preset + tiny poster + offline package cache to IndexedDB gallery
       // Privacy & quality rule: only save presets with bundled audio (never user renders or silent presets)
       if (projectHasBundledAudio(summary, nextLinked)) {
         try {
           const aspectLabel = formatAspectRatioLabel(
             (parsed.scene.width || 1080) / Math.max(1, parsed.scene.height || 1920),
-          );
-          const srcMeta = activeSourceRef.current ?? { sourceName: pkg.sourceName };
-          const matchedBuiltIn = findCatalogPresetBySourceUrl(
-            catalogItemsRef.current,
-            srcMeta.sourceUrl,
           );
           const galleryId =
             matchedBuiltIn?.id ??
@@ -993,8 +1022,9 @@ export function SimpleTemplateStudio({
     }
   };
 
-  // Back to landing
-  const handleBackToLanding = () => {
+  // Pure reset back to landing (used by both UI button and browser Back `popstate`)
+  const closePresetToLanding = useCallback(() => {
+    activePresetSlugRef.current = null;
     disposeRenderer();
     setUnpackedPkg(null);
     setProject(null);
@@ -1009,7 +1039,46 @@ export function SimpleTemplateStudio({
     setErrorMessage('');
     setStatusMessage('');
     void refreshGallery();
+  }, [disposeRenderer, refreshGallery]);
+
+  // Back to landing (uses native history.back() when preset was pushed so Forward button stays intact)
+  const handleBackToLanding = () => {
+    if (typeof window !== 'undefined') {
+      if (window.history.state?.view === 'preset') {
+        window.history.back();
+        return;
+      }
+      window.history.replaceState(
+        { view: 'landing' },
+        '',
+        window.location.pathname + window.location.search,
+      );
+    }
+    closePresetToLanding();
   };
+
+  // Sync browser Back/Forward arrows with active preset view
+  useEffect(() => {
+    const onPopState = () => {
+      const route = parseStudioHash(window.location.hash, window.location.search);
+      if (route.kind === 'landing') {
+        if (unpackedPkgRef.current !== null) {
+          closePresetToLanding();
+        }
+        return;
+      }
+      if (route.kind === 'preset' && route.slug && activePresetSlugRef.current !== route.slug) {
+        const match = catalogItemsRef.current.find(
+          (c) => (c.slug || '').toLowerCase() === route.slug || c.id === `catalog::${route.slug}`,
+        );
+        if (match && handleOpenFromGalleryRef.current) {
+          void handleOpenFromGalleryRef.current(match);
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [closePresetToLanding]);
 
   // Open a saved or built-in preset directly from Gallery
   const handleOpenFromGallery = async (item: GalleryPresetRecord) => {
@@ -1080,6 +1149,7 @@ export function SimpleTemplateStudio({
       }
     }
   };
+  handleOpenFromGalleryRef.current = handleOpenFromGallery;
 
   /**
    * Applies crop + max-1080p resize to a photo slot (preventing stretching/"gepeng"

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatDurationClock, formatLikeCount, selectAmbientAutoplayIds } from './galleryPlayback.js';
+import {
+  formatDurationClock,
+  formatLikeCount,
+  selectAmbientAutoplayIds,
+  splitGalleryByPlayableVideo,
+} from './galleryPlayback.js';
 
 describe('formatDurationClock', () => {
   it('formats durations as m:ss', () => {
@@ -101,5 +106,19 @@ describe('selectAmbientAutoplayIds', () => {
     });
     expect(next).toHaveLength(2);
     expect(new Set(next)).toEqual(new Set(['a', 'b']));
+  });
+});
+
+describe('splitGalleryByPlayableVideo', () => {
+  it('separates playable video presets from static no-video local presets', () => {
+    const items = [
+      { id: 'v1', previewVideoUrl: 'https://cdn.example.com/1.mp4' },
+      { id: 's1' },
+      { id: 'v2', previewVideoBlob: new Blob(['x'], { type: 'video/mp4' }) },
+      { id: 's2', previewVideoUrl: '' },
+    ];
+    const res = splitGalleryByPlayableVideo(items);
+    expect(res.videoItems.map((i) => i.id)).toEqual(['v1', 'v2']);
+    expect(res.recentNoVideoItems.map((i) => i.id)).toEqual(['s1', 's2']);
   });
 });

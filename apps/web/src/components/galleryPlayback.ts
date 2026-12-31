@@ -82,3 +82,22 @@ export function selectAmbientAutoplayIds({
 
   return kept;
 }
+
+/**
+ * Splits gallery items so the main video gallery contains 100% playable MP4 presets
+ * while static local auto-saved presets stay in a separate compact "Baru Dibuka" strip.
+ */
+export function splitGalleryByPlayableVideo<
+  T extends { previewVideoUrl?: string; previewVideoBlob?: Blob },
+>(items: T[]): { videoItems: T[]; recentNoVideoItems: T[] } {
+  const videoItems: T[] = [];
+  const recentNoVideoItems: T[] = [];
+  for (const item of items) {
+    if (item.previewVideoUrl || item.previewVideoBlob) {
+      videoItems.push(item);
+    } else {
+      recentNoVideoItems.push(item);
+    }
+  }
+  return { videoItems, recentNoVideoItems };
+}

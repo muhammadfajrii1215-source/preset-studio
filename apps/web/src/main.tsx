@@ -1,8 +1,9 @@
-import { lazy, StrictMode, Suspense, useCallback, useState } from 'react';
+import { lazy, StrictMode, Suspense, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { SimpleTemplateStudio } from './components/SimpleTemplateStudio.js';
 import { LanguageProvider, useLang } from './i18n.js';
+import { buildStudioHash, parseStudioHash } from './routing/studioRoute.js';
 import type { SharedStudioSession } from './studioSession.js';
 
 const IS_SIMPLE_ONLY = import.meta.env.VITE_SIMPLE_ONLY === '1';
@@ -19,8 +20,7 @@ const LazyFullEditor = IS_SIMPLE_ONLY
 function getInitialMode(): 'simple' | 'editor' {
   if (IS_SIMPLE_ONLY) return 'simple';
   if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('mode') === 'editor') {
+    if (parseStudioHash(window.location.hash, window.location.search).kind === 'pro') {
       return 'editor';
     }
   }
@@ -32,13 +32,38 @@ function RootApp() {
   const [mode, setMode] = useState<'simple' | 'editor'>(getInitialMode);
   const [sharedSession, setSharedSession] = useState<SharedStudioSession | null>(null);
 
+  useEffect(() => {
+    if (IS_SIMPLE_ONLY) return;
+    const onPopState = () => {
+      const route = parseStudioHash(window.location.hash, window.location.search);
+      setMode(route.kind === 'pro' ? 'editor' : 'simple');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const handleSwitchToFullEditor = useCallback((session: SharedStudioSession) => {
     setSharedSession(session);
+    const targetHash = buildStudioHash({ kind: 'pro' });
+    if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
+      window.history.pushState({ view: 'pro' }, '', targetHash);
+    }
     setMode('editor');
   }, []);
 
   const handleSwitchToSimpleMode = useCallback((session: SharedStudioSession) => {
     setSharedSession(session);
+    if (typeof window !== 'undefined') {
+      if (window.history.state?.view === 'pro') {
+        window.history.back();
+        return;
+      }
+      window.history.replaceState(
+        { view: 'landing' },
+        '',
+        window.location.pathname + window.location.search,
+      );
+    }
     setMode('simple');
   }, []);
 
