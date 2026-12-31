@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLang } from '../i18n.js';
 import {
-  ArrowRightIcon,
+  formatDurationClock,
+  selectAmbientAutoplayIds,
+} from './galleryPlayback.js';
+import {
   FilmIcon,
-  PlayIcon,
-  StarIcon,
+  HeartIcon,
+  ImageIcon,
   TrashIcon,
   VolumeOffIcon,
   VolumeOnIcon,
@@ -26,20 +29,23 @@ export interface PresetGalleryGridProps {
   onAttachPreviewVideo: (id: string, file: File) => void;
 }
 
-function formatSecShort(ms: number): string {
-  const s = Math.max(0, ms / 1000);
-  return `${s.toFixed(1)}s`;
+function getMaxAmbientCount(pageHidden: boolean, reducedMotion: boolean): number {
+  if (pageHidden || reducedMotion) return 0;
+  if (typeof window === 'undefined') return 4;
+  return window.innerWidth <= 640 ? 2 : 4;
 }
 
 interface GalleryCardProps {
   item: GalleryPresetRecord;
-  isActiveVideo: boolean;
+  isHovered: boolean;
+  isAmbient: boolean;
   soundEnabled: boolean;
   autoplayBlocked: boolean;
-  onRequestPlay: (id: string) => void;
-  onRequestPause: (id: string) => void;
-  onToggleGlobalSound: (id: string) => void;
+  onHoverEnter: (id: string) => void;
+  onHoverLeave: (id: string) => void;
+  onToggleGlobalSound: () => void;
   onAutoplayBlocked: () => void;
+  onRegisterElement: (id: string, el: HTMLElement | null) => void;
   onOpen: (item: GalleryPresetRecord) => void;
   onToggleFavorite: (id: string) => void;
   onDelete: (id: string) => void;
@@ -48,21 +54,23 @@ interface GalleryCardProps {
 
 function GalleryCard({
   item,
-  isActiveVideo,
+  isHovered,
+  isAmbient,
   soundEnabled,
   autoplayBlocked,
-  onRequestPlay,
-  onRequestPause,
+  onHoverEnter,
+  onHoverLeave,
   onToggleGlobalSound,
   onAutoplayBlocked,
+  onRegisterElement,
   onOpen,
   onToggleFavorite,
   onDelete,
   onAttachPreviewVideo,
 }: GalleryCardProps) {
   const { t } = useLang();
-  const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const progressFillRef = useRef<HTMLDivElement | null>(null);
   const [blobVideoUrl, setBlobVideoUrl] = useState<string | null>(null);
 
   // Manage Blob URL lifecycle strictly per previewVideoBlob
@@ -82,214 +90,189 @@ function GalleryCard({
   }, [item.previewVideoBlob]);
 
   const videoUrl = blobVideoUrl ?? item.previewVideoUrl ?? null;
+  const shouldMountVideo = Boolean(videoUrl) && (isHovered || isAmbient);
+  const shouldUnmute = isHovered && soundEnabled && !autoplayBlocked;
 
-  const effectiveUnmuted = soundEnabled && !autoplayBlocked;
-
-  // Singleton PlaybackCoordinator enforcement: only active card plays, honoring global soundEnabled
+  // Enforce hover-sound vs ambient-muted playback cleanly without remounting
   useEffect(() => {
     const vid = videoRef.current;
-    if (!vid || !videoUrl) return;
-    vid.muted = !effectiveUnmuted;
-    if (isActiveVideo) {
-      const p = vid.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          // Browser autoplay policy blocked unmuted play before first gesture -> fallback to muted play
-          if (soundEnabled) {
-            onAutoplayBlocked();
-          }
-          vid.muted = true;
-          void vid.play().catch(() => {});
-        });
-      }
-    } else {
-      vid.pause();
-    }
-  }, [isActiveVideo, effectiveUnmuted, soundEnabled, onAutoplayBlocked, videoUrl]);
-
-  // Auto-pause if card scrolls out of viewport (keeps RAM & decoder usage minimal)
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el || !videoUrl || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry && !entry.isIntersecting && isActiveVideo) {
-          onRequestPause(item.id);
+    if (!vid || !shouldMountVideo) return;
+    vid.muted = !shouldUnmute;
+    const p = vid.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        if (shouldUnmute) {
+          onAutoplayBlocked();
         }
-      },
-      { threshold: 0.15 },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [isActiveVideo, item.id, onRequestPause, videoUrl]);
+        vid.muted = true;
+        void vid.play().catch(() => {});
+      });
+    }
+  }, [shouldMountVideo, shouldUnmute, onAutoplayBlocked, videoUrl]);
+
+  // Direct DOM progress bar loop (zero React re-renders)
+  useEffect(() => {
+    const fillEl = progressFillRef.current;
+    if (!shouldMountVideo) {
+      if (fillEl) fillEl.style.transform = 'scaleX(0)';
+      return;
+    }
+    let rafId = 0;
+    const tick = () => {
+      const vid = videoRef.current;
+      const bar = progressFillRef.current;
+      if (vid && bar && vid.duration > 0 && Number.isFinite(vid.duration)) {
+        const ratio = Math.min(1, Math.max(0, vid.currentTime / vid.duration));
+        bar.style.transform = `scaleX(${ratio})`;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [shouldMountVideo]);
+
+  const bindRef = useCallback(
+    (el: HTMLElement | null) => {
+      onRegisterElement(item.id, el);
+    },
+    [item.id, onRegisterElement],
+  );
 
   return (
-    <div
-      ref={cardRef}
-      className="sts-gal-card"
+    <article
+      ref={bindRef}
+      className={`sts-gal-card ${isHovered ? 'is-hovered' : ''} ${isAmbient ? 'is-ambient' : ''}`}
+      role="button"
+      tabIndex={0}
+      aria-label={item.title}
       onMouseEnter={() => {
-        if (videoUrl) onRequestPlay(item.id);
+        if (videoUrl) onHoverEnter(item.id);
       }}
       onMouseLeave={() => {
-        if (isActiveVideo) onRequestPause(item.id);
+        if (isHovered) onHoverLeave(item.id);
+      }}
+      onClick={() => onOpen(item)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(item);
+        }
       }}
     >
-      <div
-        className="sts-gal-media"
-        onClick={() => {
-          if (videoUrl) {
-            if (isActiveVideo) {
-              onRequestPause(item.id);
-            } else {
-              onRequestPlay(item.id);
-            }
-          } else {
-            onOpen(item);
-          }
-        }}
-      >
-        {videoUrl && isActiveVideo ? (
+      <div className="sts-gal-media">
+        {shouldMountVideo && videoUrl ? (
           <video
             ref={videoRef}
             src={videoUrl}
             poster={item.posterDataUrl}
             className="sts-gal-video"
-            preload="auto"
+            preload="metadata"
             autoPlay
             playsInline
             loop
-            muted={!effectiveUnmuted}
+            muted={!shouldUnmute}
+          />
+        ) : item.posterDataUrl ? (
+          <img
+            src={item.posterDataUrl}
+            alt={item.title}
+            className="sts-gal-poster"
+            loading="lazy"
           />
         ) : (
-          <>
-            {item.posterDataUrl ? (
-              <img src={item.posterDataUrl} alt={item.title} className="sts-gal-poster" loading="lazy" />
-            ) : (
-              <div className="sts-gal-empty-poster">AM</div>
-            )}
-            {!videoUrl && (
-              <div className="sts-gal-hover-hint">
-                <span>{t('Belum ada video preview', 'No preview video yet')}</span>
-                <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.9 }}>
-                  {t(
-                    'Klik ikon video di bawah untuk pasang video contoh, atau ketuk kartu untuk langsung pakai',
-                    'Click the video icon below to attach a sample clip, or tap the card to open',
-                  )}
-                </span>
-              </div>
-            )}
-          </>
+          <div className="sts-gal-empty-poster">AM</div>
         )}
 
-        {/* Top-left badges */}
-        <div className="sts-gal-badges-top">
-          <span className="sts-gal-pill">{item.aspectLabel}</span>
-          <span className="sts-gal-pill sts-gal-pill-green">
-            {item.photoSlotCount} {t('Foto', 'Photo')}
-          </span>
-        </div>
-
-        {/* Top-right favorite star */}
-        <button
-          type="button"
-          className={`sts-gal-icon-btn sts-gal-fav-btn ${item.favorite ? 'is-fav' : ''}`}
-          title={
-            item.favorite
-              ? t('Hapus dari favorit', 'Remove from favorites')
-              : t('Tandai favorit', 'Add to favorites')
-          }
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(item.id);
-          }}
-        >
-          <StarIcon size={15} filled={item.favorite} />
-        </button>
-
-        {/* Bottom overlay: duration + speaker button when preview video exists */}
-        <div className="sts-gal-media-bottom">
-          <span
-            className={`sts-gal-pill ${videoUrl && isActiveVideo ? 'sts-gal-pill-green' : ''}`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            {videoUrl && <PlayIcon size={11} />}
-            <span>
-              {videoUrl
-                ? isActiveVideo
-                  ? t('Memutar', 'Playing')
-                  : formatSecShort(item.durationMs)
-                : formatSecShort(item.durationMs)}
-            </span>
-          </span>
-          {videoUrl ? (
-            <button
-              type="button"
-              className="sts-gal-icon-btn"
-              title={
-                effectiveUnmuted
-                  ? t('Matikan suara semua preview', 'Mute all previews')
-                  : t('Nyalakan suara semua preview', 'Unmute all previews')
-              }
-              aria-label={
-                effectiveUnmuted
-                  ? t('Matikan suara semua preview', 'Mute all previews')
-                  : t('Nyalakan suara semua preview', 'Unmute all previews')
-              }
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleGlobalSound(item.id);
-              }}
-            >
-              {effectiveUnmuted ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
-            </button>
-          ) : (
-            <span className="sts-gal-pill" style={{ opacity: 0.9 }}>
-              {item.packageBytes ? t('Siap dipakai', 'Ready') : 'Link'}
-            </span>
+        {/* Minimal top-left photo count badge (+ ratio only when 1:1) */}
+        <span className="sts-gal-badge sts-gal-badge-tl">
+          <ImageIcon size={12} />
+          <span>{item.photoSlotCount}</span>
+          {item.aspectLabel !== '9:16' && (
+            <span className="sts-gal-badge-sep">{item.aspectLabel}</span>
           )}
+        </span>
+
+        {/* Minimal top-right duration badge */}
+        <span className="sts-gal-badge sts-gal-badge-tr">
+          {formatDurationClock(item.durationMs)}
+        </span>
+
+        {/* Hover-only bottom-right speaker toggle */}
+        {isHovered && videoUrl && (
+          <button
+            type="button"
+            className={`sts-gal-sound-btn ${shouldUnmute ? 'is-sound-on' : ''}`}
+            title={
+              shouldUnmute
+                ? t('Matikan suara galeri', 'Mute gallery sound')
+                : t('Nyalakan suara galeri', 'Unmute gallery sound')
+            }
+            aria-label={
+              shouldUnmute
+                ? t('Matikan suara galeri', 'Mute gallery sound')
+                : t('Nyalakan suara galeri', 'Unmute gallery sound')
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleGlobalSound();
+            }}
+          >
+            {shouldUnmute ? <VolumeOnIcon size={15} /> : <VolumeOffIcon size={15} />}
+          </button>
+        )}
+
+        {/* Live bottom playback progress bar */}
+        <div className={`sts-gal-progress ${shouldMountVideo ? 'is-playing' : ''}`}>
+          <div ref={progressFillRef} className="sts-gal-progress-fill" />
         </div>
       </div>
 
-      <div className="sts-gal-body">
-        <div className="sts-gal-title" title={item.title}>
-          {item.title}
-        </div>
-        {item.creatorHandle && (
-          <div
-            style={{
-              fontSize: 11.5,
-              fontWeight: 700,
-              color: '#4b5563',
-              marginTop: -4,
-              marginBottom: 4,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {item.creatorHandle}
+      {/* Borderless minimal meta row below thumbnail */}
+      <div className="sts-gal-meta">
+        <div className="sts-gal-meta-text">
+          <div className="sts-gal-title" title={item.title}>
+            {item.title}
           </div>
-        )}
-        <div className="sts-row" style={{ gap: 6 }}>
+          {item.creatorHandle && (
+            <div className="sts-gal-creator" title={item.creatorHandle}>
+              {item.creatorHandle}
+            </div>
+          )}
+        </div>
+
+        <div className="sts-gal-meta-actions">
           <button
             type="button"
-            className="sts-btn sts-btn-primary sts-btn-sm"
-            style={{ flex: 1 }}
-            onClick={() => onOpen(item)}
+            className={`sts-gal-ghost-btn ${item.favorite ? 'is-fav' : ''}`}
+            title={
+              item.favorite
+                ? t('Hapus dari favorit', 'Remove from favorites')
+                : t('Tandai favorit', 'Add to favorites')
+            }
+            aria-label={
+              item.favorite
+                ? t('Hapus dari favorit', 'Remove from favorites')
+                : t('Tandai favorit', 'Add to favorites')
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite(item.id);
+            }}
           >
-            <span>{t('Pakai Preset', 'Use Preset')}</span>
-            <ArrowRightIcon size={14} />
+            <HeartIcon size={15} filled={item.favorite} />
           </button>
+
           {!item.isBuiltIn && (
             <>
               <label
-                className="sts-btn sts-btn-sm"
-                title={t('Pasang video contoh MP4 ke kartu ini', 'Attach a sample MP4 video')}
-                aria-label={t('Pasang video contoh MP4 ke kartu ini', 'Attach a sample MP4 video')}
-                style={{ padding: '7px 10px' }}
+                className="sts-gal-ghost-btn"
+                title={t('Pasang video contoh MP4', 'Attach sample MP4')}
+                aria-label={t('Pasang video contoh MP4', 'Attach sample MP4')}
+                onClick={(e) => e.stopPropagation()}
               >
-                <FilmIcon size={15} />
+                <FilmIcon size={14} />
                 <input
                   type="file"
                   accept="video/mp4,video/webm"
@@ -303,11 +286,13 @@ function GalleryCard({
               </label>
               <button
                 type="button"
-                className="sts-btn sts-btn-sm"
+                className="sts-gal-ghost-btn"
                 title={t('Hapus dari galeri', 'Delete from gallery')}
                 aria-label={t('Hapus dari galeri', 'Delete from gallery')}
-                style={{ padding: '7px 10px' }}
-                onClick={() => onDelete(item.id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(item.id);
+                }}
               >
                 <TrashIcon size={14} />
               </button>
@@ -315,7 +300,7 @@ function GalleryCard({
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -335,23 +320,18 @@ export function PresetGalleryGrid({
   const [photoBucket, setPhotoBucket] = useState<GalleryFilterOptions['photoBucket']>('all');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
 
-  // Singleton PlaybackCoordinator state: max 1 playing video at any time
-  // Global sound preference: ON by default for all cards on hover
-  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  // Ambient + hover playback coordinator
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [ambientIds, setAmbientIds] = useState<string[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(false);
-
-  // Clear browser autoplay mute fallback immediately on the user's first gesture
-  useEffect(() => {
-    if (!autoplayBlocked) return;
-    const unlock = () => setAutoplayBlocked(false);
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
-  }, [autoplayBlocked]);
+  const [pageHidden, setPageHidden] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.hidden : false,
+  );
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
 
   const filtered = useMemo(
     () =>
@@ -363,6 +343,189 @@ export function PresetGalleryGrid({
       }),
     [items, query, aspect, photoBucket, onlyFavorites],
   );
+
+  const playableIdsRef = useRef<Set<string>>(new Set());
+  const visibleIdsRef = useRef<Set<string>>(new Set());
+  const cardElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const elementToIdRef = useRef<WeakMap<Element, string>>(new WeakMap());
+  const observerRef = useRef<IntersectionObserver | null>(null);
+  const ambientTimerRef = useRef<number | null>(null);
+  const hoveredIdRef = useRef<string | null>(hoveredId);
+  const ambientIdsRef = useRef<string[]>(ambientIds);
+  const pageHiddenRef = useRef<boolean>(pageHidden);
+  const reducedMotionRef = useRef<boolean>(reducedMotion);
+
+  hoveredIdRef.current = hoveredId;
+  ambientIdsRef.current = ambientIds;
+  pageHiddenRef.current = pageHidden;
+  reducedMotionRef.current = reducedMotion;
+
+  playableIdsRef.current = useMemo(() => {
+    const s = new Set<string>();
+    for (const item of filtered) {
+      if (item.previewVideoBlob || item.previewVideoUrl) {
+        s.add(item.id);
+      }
+    }
+    return s;
+  }, [filtered]);
+
+  const recomputeAmbient = useCallback(() => {
+    const maxCount = getMaxAmbientCount(pageHiddenRef.current, reducedMotionRef.current);
+    const visiblePlayable: string[] = [];
+    for (const id of visibleIdsRef.current) {
+      if (playableIdsRef.current.has(id)) {
+        visiblePlayable.push(id);
+      }
+    }
+    const next = selectAmbientAutoplayIds({
+      visiblePlayableIds: visiblePlayable,
+      previousAmbientIds: ambientIdsRef.current,
+      hoveredId: hoveredIdRef.current,
+      maxCount,
+    });
+    const prev = ambientIdsRef.current;
+    const unchanged =
+      next.length === prev.length && next.every((val, idx) => val === prev[idx]);
+    if (!unchanged) {
+      setAmbientIds(next);
+    }
+  }, []);
+
+  const scheduleAmbientRecompute = useCallback(
+    (delayMs = 180) => {
+      if (ambientTimerRef.current !== null) {
+        window.clearTimeout(ambientTimerRef.current);
+      }
+      ambientTimerRef.current = window.setTimeout(() => {
+        ambientTimerRef.current = null;
+        recomputeAmbient();
+      }, delayMs);
+    },
+    [recomputeAmbient],
+  );
+
+  // Shared IntersectionObserver across all cards
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const id = elementToIdRef.current.get(entry.target);
+          if (!id) continue;
+          const isVisible = entry.isIntersecting && entry.intersectionRatio >= 0.35;
+          if (isVisible) {
+            if (!visibleIdsRef.current.has(id)) {
+              visibleIdsRef.current.add(id);
+              changed = true;
+            }
+          } else if (visibleIdsRef.current.delete(id)) {
+            changed = true;
+          }
+        }
+        if (changed) {
+          scheduleAmbientRecompute(ambientIdsRef.current.length === 0 ? 60 : 180);
+        }
+      },
+      { threshold: [0, 0.35] },
+    );
+    observerRef.current = obs;
+    for (const el of cardElementsRef.current.values()) {
+      obs.observe(el);
+    }
+    return () => {
+      obs.disconnect();
+      observerRef.current = null;
+    };
+  }, [scheduleAmbientRecompute]);
+
+  const registerCardElement = useCallback((id: string, el: HTMLElement | null) => {
+    const prevEl = cardElementsRef.current.get(id);
+    if (prevEl === el) return;
+    if (prevEl && observerRef.current) {
+      observerRef.current.unobserve(prevEl);
+    }
+    if (el) {
+      cardElementsRef.current.set(id, el);
+      elementToIdRef.current.set(el, id);
+      if (observerRef.current) {
+        observerRef.current.observe(el);
+      }
+    } else {
+      cardElementsRef.current.delete(id);
+      visibleIdsRef.current.delete(id);
+    }
+  }, []);
+
+  // Scroll settle & resize listeners
+  useEffect(() => {
+    const onScroll = () => scheduleAmbientRecompute(180);
+    const onResize = () => scheduleAmbientRecompute(180);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onResize);
+      if (ambientTimerRef.current !== null) {
+        window.clearTimeout(ambientTimerRef.current);
+      }
+    };
+  }, [scheduleAmbientRecompute]);
+
+  // Recompute whenever filters, hover, tab visibility, or reduced-motion change
+  useEffect(() => {
+    if (pageHidden || reducedMotion) {
+      setAmbientIds([]);
+      return;
+    }
+    scheduleAmbientRecompute(hoveredId ? 40 : 80);
+  }, [filtered, hoveredId, pageHidden, reducedMotion, scheduleAmbientRecompute]);
+
+  // Track tab visibility
+  useEffect(() => {
+    const onVisibility = () => setPageHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  // Track prefers-reduced-motion
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Clear browser autoplay mute fallback immediately on the user's first gesture
+  useEffect(() => {
+    if (!autoplayBlocked) return;
+    const unlock = () => setAutoplayBlocked(false);
+    window.addEventListener('pointerdown', unlock, { capture: true, once: true });
+    window.addEventListener('click', unlock, { capture: true, once: true });
+    window.addEventListener('keydown', unlock, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('click', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, [autoplayBlocked]);
+
+  const handleToggleGlobalSound = useCallback(() => {
+    if (autoplayBlocked) {
+      setAutoplayBlocked(false);
+      setSoundEnabled(true);
+    } else {
+      setSoundEnabled((prev) => !prev);
+    }
+  }, [autoplayBlocked]);
+
+  const handleAutoplayBlocked = useCallback(() => {
+    setAutoplayBlocked(true);
+  }, []);
+
+  const ambientSet = useMemo(() => new Set(ambientIds), [ambientIds]);
 
   if (items.length === 0) {
     return (
@@ -385,33 +548,25 @@ export function PresetGalleryGrid({
   return (
     <section className="sts-gallery-section">
       <div className="sts-gallery-header">
-        <div>
-          <div className="sts-card-title">
-            {t('Galeri Preset', 'Preset Gallery')} ({filtered.length})
-          </div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#4b5563', marginTop: 2 }}>
-            {t(
-              'Pilih preset siap pakai atau arahkan kursor / ketuk kartu untuk preview video',
-              'Pick a ready-to-use preset, or hover / tap a card to preview',
-            )}
-          </div>
+        <div className="sts-card-title">
+          {t('Galeri Preset', 'Preset Gallery')} ({filtered.length})
         </div>
 
         <input
           type="search"
           className="sts-input sts-gal-search"
-          placeholder={t('Cari judul preset…', 'Search preset title…')}
+          placeholder={t('Cari preset…', 'Search presets…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
 
-      {/* Filter Bar */}
+      {/* Compact Filter Bar */}
       <div className="sts-gallery-filters">
         <div className="sts-pill-group">
           {(
             [
-              ['all', t('Semua Rasio', 'All Ratios')],
+              ['all', t('Semua', 'All')],
               ['9:16', '9:16'],
               ['1:1', '1:1'],
             ] as const
@@ -430,10 +585,10 @@ export function PresetGalleryGrid({
         <div className="sts-pill-group">
           {(
             [
-              ['all', t('Semua Foto', 'All Photos')],
-              ['1', t('1 Foto', '1 Photo')],
-              ['2-3', t('2–3 Foto', '2–3 Photos')],
-              ['4+', t('4+ Foto', '4+ Photos')],
+              ['all', t('Semua', 'All')],
+              ['1', '1'],
+              ['2-3', '2–3'],
+              ['4+', '4+'],
             ] as const
           ).map(([val, label]) => (
             <button
@@ -441,8 +596,10 @@ export function PresetGalleryGrid({
               type="button"
               className={`sts-pill-tab sts-pill-tab-sm ${photoBucket === val ? 'is-active' : ''}`}
               onClick={() => setPhotoBucket(val)}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
             >
-              {label}
+              {val !== 'all' && <ImageIcon size={12} />}
+              <span>{label}</span>
             </button>
           ))}
         </div>
@@ -450,9 +607,31 @@ export function PresetGalleryGrid({
         <button
           type="button"
           className={`sts-btn sts-btn-sm ${onlyFavorites ? 'sts-btn-primary' : ''}`}
+          title={t('Favorit', 'Favorites')}
+          aria-label={t('Favorit', 'Favorites')}
           onClick={() => setOnlyFavorites((v) => !v)}
         >
-          <StarIcon size={13} filled /><span>{t('Favorit', 'Favorites')}</span>
+          <HeartIcon size={13} filled={onlyFavorites} />
+          <span>{t('Favorit', 'Favorites')}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`sts-btn sts-btn-sm ${soundEnabled ? 'sts-btn-primary' : ''}`}
+          title={
+            soundEnabled
+              ? t('Suara galeri aktif (klik untuk matikan)', 'Gallery sound on (click to mute)')
+              : t('Suara galeri mati (klik untuk nyalakan)', 'Gallery sound off (click to unmute)')
+          }
+          aria-label={
+            soundEnabled
+              ? t('Matikan suara galeri', 'Mute gallery sound')
+              : t('Nyalakan suara galeri', 'Unmute gallery sound')
+          }
+          onClick={handleToggleGlobalSound}
+          style={{ padding: '7px 11px' }}
+        >
+          {soundEnabled ? <VolumeOnIcon size={14} /> : <VolumeOffIcon size={14} />}
         </button>
       </div>
 
@@ -467,23 +646,17 @@ export function PresetGalleryGrid({
               <GalleryCard
                 key={item.id}
                 item={item}
-                isActiveVideo={activeVideoId === item.id}
+                isHovered={hoveredId === item.id}
+                isAmbient={ambientSet.has(item.id)}
                 soundEnabled={soundEnabled}
                 autoplayBlocked={autoplayBlocked}
-                onRequestPlay={(id) => setActiveVideoId(id)}
-                onRequestPause={(id) => {
-                  setActiveVideoId((curr) => (curr === id ? null : curr));
+                onHoverEnter={(id) => setHoveredId(id)}
+                onHoverLeave={(id) => {
+                  setHoveredId((curr) => (curr === id ? null : curr));
                 }}
-                onToggleGlobalSound={(id) => {
-                  setActiveVideoId(id);
-                  if (autoplayBlocked) {
-                    setAutoplayBlocked(false);
-                    setSoundEnabled(true);
-                  } else {
-                    setSoundEnabled((prev) => !prev);
-                  }
-                }}
-                onAutoplayBlocked={() => setAutoplayBlocked(true)}
+                onToggleGlobalSound={handleToggleGlobalSound}
+                onAutoplayBlocked={handleAutoplayBlocked}
+                onRegisterElement={registerCardElement}
                 onOpen={onOpenPreset}
                 onToggleFavorite={onToggleFavorite}
                 onDelete={onDeletePreset}

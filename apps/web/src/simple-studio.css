@@ -13,29 +13,6 @@ body:has(.sts-root),
   background: #ffffff !important;
 }
 
-.sts-gal-hover-hint {
-  position: absolute;
-  inset: 0;
-  background: rgba(17, 17, 17, 0.52);
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 16px;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 800;
-  opacity: 0;
-  transition: opacity 0.14s ease;
-  pointer-events: none;
-}
-
-.sts-gal-card:hover .sts-gal-hover-hint {
-  opacity: 1;
-}
-
 /* Soft Neo-Brutalist Cute & Happy Theme — White · Black · Green */
 
 :root {
@@ -998,34 +975,48 @@ body:has(.sts-root),
 
 .sts-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: 20px 14px;
 }
 
 .sts-gal-card {
-  background: #ffffff;
-  border: var(--nb-border);
-  border-radius: var(--nb-radius-xl);
-  box-shadow: var(--nb-shadow);
-  overflow: hidden;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+  outline: none;
 }
 
-.sts-gal-card:hover {
-  transform: translate(-2px, -2px);
-  box-shadow: var(--nb-shadow-lg);
+.sts-gal-card:focus-visible .sts-gal-media {
+  outline: 3px solid var(--nb-green);
+  outline-offset: 2px;
 }
 
 .sts-gal-media {
   position: relative;
   width: 100%;
-  aspect-ratio: 9 / 13;
+  aspect-ratio: 9 / 15;
   background: #111111;
-  border-bottom: var(--nb-border);
+  border-radius: 16px;
+  border: 2px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
   overflow: hidden;
-  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.sts-gal-card:hover .sts-gal-media {
+  transform: translate(-2px, -2px);
+  box-shadow: 5px 5px 0 #111111;
+  border-color: #111111;
+}
+
+.sts-gal-card:active .sts-gal-media {
+  transform: translate(1px, 1px);
+  box-shadow: 2px 2px 0 #111111;
 }
 
 .sts-gal-video,
@@ -1046,78 +1037,165 @@ body:has(.sts-root),
   color: var(--nb-green);
 }
 
-.sts-gal-badges-top {
+.sts-gal-badge {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(17, 17, 17, 0.72);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 2;
 }
 
-.sts-gal-pill {
-  padding: 3px 9px;
-  border-radius: var(--nb-radius-pill);
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px solid #111111;
-  font-size: 11px;
-  font-weight: 900;
-  color: #111111;
+.sts-gal-badge-tl {
+  left: 8px;
 }
 
-.sts-gal-pill-green {
+.sts-gal-badge-tr {
+  right: 8px;
+}
+
+.sts-gal-badge-sep {
+  opacity: 0.85;
+  padding-left: 5px;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.sts-gal-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  background: rgba(17, 17, 17, 0.35);
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.sts-gal-progress.is-playing {
+  opacity: 1;
+}
+
+.sts-gal-progress-fill {
+  width: 100%;
+  height: 100%;
   background: var(--nb-green-bright);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
 }
 
-.sts-gal-icon-btn {
+.sts-gal-card.is-hovered .sts-gal-progress-fill {
+  background: var(--nb-green);
+}
+
+.sts-gal-sound-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
+  z-index: 4;
   width: 32px;
   height: 32px;
   border-radius: 50%;
   border: 2px solid #111111;
-  background: rgba(255, 255, 255, 0.94);
-  color: #111111;
-  font-size: 15px;
-  font-weight: 900;
+  background: rgba(17, 17, 17, 0.78);
+  color: #ffffff;
   display: grid;
   place-items: center;
   cursor: pointer;
+  padding: 0;
   box-shadow: 2px 2px 0 #111111;
+  transition: transform 0.1s ease, background 0.12s ease;
 }
 
-.sts-gal-fav-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
+.sts-gal-sound-btn:hover {
+  transform: scale(1.06);
 }
 
-.sts-gal-fav-btn.is-fav {
-  background: #fde047;
+.sts-gal-sound-btn.is-sound-on {
+  background: var(--nb-green);
+  color: #111111;
 }
 
-.sts-gal-media-bottom {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
+.sts-gal-meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  min-width: 0;
 }
 
-.sts-gal-body {
-  padding: 14px;
+.sts-gal-meta-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 1px;
 }
 
 .sts-gal-title {
-  font-size: 14px;
-  font-weight: 900;
+  font-size: 13.5px;
+  font-weight: 800;
   color: var(--nb-ink);
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 0.12s ease;
+}
+
+.sts-gal-card:hover .sts-gal-title {
+  color: var(--nb-green-deep);
+}
+
+.sts-gal-creator {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--nb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sts-gal-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sts-gal-ghost-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--nb-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+}
+
+.sts-gal-ghost-btn:hover {
+  background: var(--nb-green-mint);
+  color: var(--nb-ink);
+}
+
+.sts-gal-ghost-btn.is-fav {
+  color: var(--nb-green);
 }
 
 /* Inline icon alignment in pills */
@@ -1436,9 +1514,24 @@ body:has(.sts-root),
   }
 
   .sts-gallery-filters {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
+  }
+
+  .sts-gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 10px;
+  }
+
+  .sts-gal-media {
+    border-radius: 14px;
+    box-shadow: 2px 2px 0 #111111;
+  }
+
+  .sts-gal-title {
+    font-size: 12.5px;
   }
 
   .sts-modal-backdrop {

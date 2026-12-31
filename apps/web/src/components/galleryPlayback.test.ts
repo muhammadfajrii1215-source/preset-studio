@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { formatDurationClock, selectAmbientAutoplayIds } from './galleryPlayback.js';
+
+describe('formatDurationClock', () => {
+  it('formats durations as m:ss', () => {
+    expect(formatDurationClock(0)).toBe('0:00');
+    expect(formatDurationClock(14200)).toBe('0:14');
+    expect(formatDurationClock(18900)).toBe('0:19');
+    expect(formatDurationClock(65000)).toBe('1:05');
+    expect(formatDurationClock(-5000)).toBe('0:00');
+  });
+});
+
+describe('selectAmbientAutoplayIds', () => {
+  const all = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+
+  it('caps at maxCount (4 on desktop, 2 on mobile)', () => {
+    const desktop = selectAmbientAutoplayIds({
+      visiblePlayableIds: all,
+      previousAmbientIds: [],
+      hoveredId: null,
+      maxCount: 4,
+      randomFn: () => 0,
+    });
+    expect(desktop).toHaveLength(4);
+    expect(new Set(desktop).size).toBe(4);
+
+    const mobile = selectAmbientAutoplayIds({
+      visiblePlayableIds: all,
+      previousAmbientIds: [],
+      hoveredId: null,
+      maxCount: 2,
+      randomFn: () => 0.5,
+    });
+    expect(mobile).toHaveLength(2);
+    expect(new Set(mobile).size).toBe(2);
+  });
+
+  it('excludes hoveredId even if it was previously ambient', () => {
+    const next = selectAmbientAutoplayIds({
+      visiblePlayableIds: all,
+      previousAmbientIds: ['a', 'b', 'c', 'd'],
+      hoveredId: 'b',
+      maxCount: 4,
+      randomFn: () => 0,
+    });
+    expect(next).toHaveLength(4);
+    expect(next).not.toContain('b');
+    expect(next).toContain('a');
+    expect(next).toContain('c');
+    expect(next).toContain('d');
+  });
+
+  it('preserves still-visible previous IDs without flicker', () => {
+    const next = selectAmbientAutoplayIds({
+      visiblePlayableIds: ['c', 'd', 'e', 'f', 'g'],
+      previousAmbientIds: ['a', 'b', 'c', 'd'],
+      hoveredId: null,
+      maxCount: 4,
+      randomFn: () => 0.99,
+    });
+    expect(next.slice(0, 2)).toEqual(['c', 'd']);
+    expect(next).toHaveLength(4);
+    expect(next).not.toContain('a');
+    expect(next).not.toContain('b');
+  });
+
+  it('returns empty array when maxCount is 0', () => {
+    expect(
+      selectAmbientAutoplayIds({
+        visiblePlayableIds: all,
+        previousAmbientIds: ['a', 'b'],
+        hoveredId: null,
+        maxCount: 0,
+      }),
+    ).toEqual([]);
+  });
+
+  it('deduplicates visible IDs and handles fewer visible items than maxCount', () => {
+    const next = selectAmbientAutoplayIds({
+      visiblePlayableIds: ['a', 'a', 'b'],
+      previousAmbientIds: [],
+      hoveredId: null,
+      maxCount: 4,
+    });
+    expect(next).toHaveLength(2);
+    expect(new Set(next)).toEqual(new Set(['a', 'b']));
+  });
+});
